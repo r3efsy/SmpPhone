@@ -49,6 +49,8 @@ public class PhoneScreen extends Screen {
 	private static final int BEZEL = 0xFF111113;
 	private static final int RIM = 0xFF2C2C30;
 	private static final int ROW_H = 26;
+	private static final String VERSION = net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("smpphone")
+		.map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse("?");
 
 	private App app;
 	private UUID chatWith, contactId;
@@ -325,6 +327,7 @@ public class PhoneScreen extends Screen {
 		}
 
 		bigCenter(g, "Tap to open", cx, sy + sh - 16, 0.75f, 0xCCFFFFFF, false);
+		bigCenter(g, "SMP Phone " + VERSION, cx, sy + sh - 26, 0.6f, 0x99FFFFFF, false);
 	}
 
 	/* ---------------- home ---------------- */
