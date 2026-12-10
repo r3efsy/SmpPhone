@@ -1,0 +1,45 @@
+plugins {
+	id 'java'
+}
+
+group = 'dev.smpphone'
+version = '1.0.0'
+
+repositories {
+	mavenCentral()
+	maven {
+		name = 'papermc'
+		url = 'https://repo.papermc.io/repository/maven-public/'
+	}
+	// Simple Voice Chat API (optional, only used for real voice in calls)
+	maven {
+		name = 'henkelmax'
+		url = 'https://maven.maxhenkel.de/repository/public'
+	}
+}
+
+dependencies {
+	compileOnly 'io.papermc.paper:paper-api:1.21.11-R0.1-SNAPSHOT'
+	compileOnly 'de.maxhenkel.voicechat:voicechat-api:2.5.0'
+}
+
+java {
+	toolchain.languageVersion = JavaLanguageVersion.of(21)
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.release = 21
+	options.encoding = 'UTF-8'
+}
+
+base {
+	archivesName = 'SmpPhone-Paper'
+}
+
+processResources {
+	def version = project.version
+	inputs.property 'version', version
+	filesMatching('plugin.yml') {
+		expand 'version': version
+	}
+}

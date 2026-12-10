@@ -11,6 +11,10 @@ jobs:
             dir: mc-1.21.11
             java: 25
             args: ''
+          - mc: 'Paper'
+            dir: paper-plugin
+            java: 21
+            args: ''
           - mc: '26.2'
             dir: mc-26
             java: 25

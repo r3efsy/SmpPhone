@@ -1,0 +1,6 @@
+name: SmpPhone
+version: '${version}'
+main: dev.smpphone.paper.SmpPhonePlugin
+api-version: '1.21'
+description: Server side of the SMP Phone mod (messages, calls, FaceTime). Players need the SMP Phone Fabric mod.
+softdepend: [voicechat]
