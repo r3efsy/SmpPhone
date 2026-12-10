@@ -9,7 +9,7 @@ jobs:
         include:
           - mc: '1.21.11'
             dir: mc-1.21.11
-            java: 21
+            java: 25
             args: ''
           - mc: '26.2'
             dir: mc-26

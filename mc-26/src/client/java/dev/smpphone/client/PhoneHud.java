@@ -13,7 +13,7 @@ public final class PhoneHud {
 
 	public static void render(GuiGraphicsExtractor g, DeltaTracker delta) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || mc.screen instanceof PhoneScreen || mc.options.hideGui) return;
+		if (mc.player == null || mc.gui.screen() instanceof PhoneScreen) return;
 		PhoneState st = PhoneState.get();
 		int sw = g.guiWidth();
 		long now = System.currentTimeMillis();

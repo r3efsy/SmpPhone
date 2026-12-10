@@ -76,7 +76,7 @@ public class SmpPhoneClient implements ClientModInitializer {
 	private void tick(Minecraft mc) {
 		ticks++;
 		while (openKey.consumeClick()) {
-			if (mc.screen == null && mc.player != null) mc.setScreen(new PhoneScreen(false));
+			if (mc.gui.screen() == null && mc.player != null) mc.gui.setScreen(new PhoneScreen(false));
 		}
 
 		PhoneState st = PhoneState.get();
@@ -102,7 +102,7 @@ public class SmpPhoneClient implements ClientModInitializer {
 		Minecraft mc = Minecraft.getInstance();
 		PhoneState st = PhoneState.get();
 		st.addMessage(p.from(), p.fromName(), p.text(), false);
-		if (mc.screen instanceof PhoneScreen phone && phone.isChattingWith(p.from())) {
+		if (mc.gui.screen() instanceof PhoneScreen phone && phone.isChattingWith(p.from())) {
 			st.markRead(st.convo(p.from(), p.fromName()));
 			play(mc, SoundEvents.NOTE_BLOCK_HAT, 1.6f);
 		} else {
@@ -114,7 +114,7 @@ public class SmpPhoneClient implements ClientModInitializer {
 	private static void onNotice(Notice p) {
 		Minecraft mc = Minecraft.getInstance();
 		PhoneState st = PhoneState.get();
-		if (mc.screen instanceof PhoneScreen) st.toast(p.text());
+		if (mc.gui.screen() instanceof PhoneScreen) st.toast(p.text());
 		else st.banner(null, "Phone", p.text());
 	}
 
@@ -123,7 +123,7 @@ public class SmpPhoneClient implements ClientModInitializer {
 		PhoneState st = PhoneState.get();
 		st.onCallState(p);
 		if (p.state() == Payloads.STATE_INCOMING) {
-			if (mc.screen == null) mc.setScreen(new PhoneScreen(true));
+			if (mc.gui.screen() == null) mc.gui.setScreen(new PhoneScreen(true));
 		} else if (p.state() == Payloads.STATE_CONNECTED) {
 			play(mc, SoundEvents.NOTE_BLOCK_CHIME, 1.4f);
 		} else if (p.state() == Payloads.STATE_ENDED) {
