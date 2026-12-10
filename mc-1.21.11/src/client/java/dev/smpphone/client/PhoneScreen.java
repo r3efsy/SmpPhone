@@ -89,7 +89,6 @@ public class PhoneScreen extends Screen {
 	private void layout(int w, int h) {
 		this.width = w;
 		this.height = h;
-		if (this.font == null) this.font = Minecraft.getInstance().font;
 		ph = Mth.clamp(Math.round(height * 0.70f), 170, 300);
 		pw = Math.round(ph * 0.49f);
 		px = Math.max(10, Math.round(width * 0.10f));
