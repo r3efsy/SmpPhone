@@ -7,7 +7,7 @@ import net.minecraft.client.KeyMapping;
 public final class Keys {
 	private Keys() {}
 
-	public static KeyMapping phoneKey(String name, KeyMapping.Category category) {
-		return new KeyMapping(name, InputConstants.Type.KEYSYM, InputConstants.KEY_M, category);
+	public static KeyMapping phoneKey(String name, int key, KeyMapping.Category category) {
+		return new KeyMapping(name, InputConstants.Type.KEYSYM, key, category);
 	}
 }

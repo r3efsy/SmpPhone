@@ -63,6 +63,7 @@ public class PhoneScreen extends Screen {
 
 	// FaceTime head smoothing
 	private float lookX, lookY, avgYaw = Float.NaN;
+	private boolean wideView = true;
 
 	private record Hit(int x1, int y1, int x2, int y2, Runnable action) {
 		boolean contains(double x, double y) {
@@ -80,10 +81,19 @@ public class PhoneScreen extends Screen {
 
 	@Override
 	protected void init() {
-		ph = Mth.clamp(Math.round(height * 0.74f), 170, 300);
+		layout(width, height);
+		addWidget(input);
+	}
+
+	/** Positions the phone for a screen of this size. Also used when it's drawn on the HUD. */
+	private void layout(int w, int h) {
+		this.width = w;
+		this.height = h;
+		if (this.font == null) this.font = Minecraft.getInstance().font;
+		ph = Mth.clamp(Math.round(height * 0.70f), 170, 300);
 		pw = Math.round(ph * 0.49f);
-		px = Math.max(10, Math.round(width * 0.07f));
-		py = height - ph - 8;
+		px = Math.max(10, Math.round(width * 0.10f));
+		py = height - ph - 16;
 		sx = px + 5;
 		sy = py + 5;
 		sw = pw - 10;
@@ -94,10 +104,28 @@ public class PhoneScreen extends Screen {
 		input.setMaxLength(Payloads.MAX_MESSAGE);
 		input.setBordered(false);
 		input.setTextColor(L_TEXT);
-		input.setHint(Component.literal("iMessage").withStyle(s -> s.withColor(0x8E8E93)));
+		input.setHint(Component.literal("iMessage").withStyle(st -> st.withColor(0x8E8E93)));
 		input.setValue(old);
 		input.setVisible(false);
-		addWidget(input);
+	}
+
+	private int laidOutW = -1, laidOutH = -1;
+	private boolean returningToHeld;
+
+	/** Draws the phone on the HUD while it's held (you can walk and look around, no cursor). */
+	public void drawHeld(GuiGraphicsExtractor g, int w, int h, float partialTick) {
+		if (w != laidOutW || h != laidOutH || input == null) {
+			layout(w, h);
+			laidOutW = w;
+			laidOutH = h;
+		}
+		drawPhone(g, -1000, -1000, partialTick, false);
+	}
+
+	/** Goes back to just holding the phone (cursor hidden, mouse looks around again). */
+	public void backToHeld() {
+		returningToHeld = true;
+		onClose();
 	}
 
 	@Override
@@ -123,6 +151,11 @@ public class PhoneScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+		laidOutW = -1; // the screen did its own layout
+		drawPhone(g, mouseX, mouseY, partialTick, true);
+	}
+
+	private void drawPhone(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick, boolean interactive) {
 		hits.clear();
 		PhoneState st = PhoneState.get();
 		boolean call = showingCall();
@@ -157,10 +190,17 @@ public class PhoneScreen extends Screen {
 		g.disableScissor();
 		cornerMask(g, sx, sy, sx + sw, sy + sh, 14, BEZEL);
 
-		boolean typing = !call && app == App.CHAT;
+		boolean typing = interactive && !call && app == App.CHAT;
 		input.setVisible(typing);
 		if (typing && getFocused() != input) setFocused(input);
 		if (typing) input.extractRenderState(g, mouseX, mouseY, partialTick);
+		if (!interactive) {
+			String key = SmpPhoneClient.openKey.getTranslatedKeyMessage().getString();
+			String hint = "Press " + key + " to use";
+			int hw2 = font.width(hint) + 10;
+			rrect(g, px + (pw - hw2) / 2, py - 15, px + (pw + hw2) / 2, py - 3, 6, 0x99000000);
+			center(g, hint, px + pw / 2, py - 13, 0xFFE5E5EA);
+		}
 	}
 
 	/**
@@ -173,13 +213,13 @@ public class PhoneScreen extends Screen {
 		PlayerInfo me = info(mc.player.getUUID());
 		if (me == null) return;
 		net.minecraft.resources.Identifier skin = me.getSkin().body().texturePath();
-		int w = Math.round(pw * 0.40f);
-		float pivotX = px + pw * 0.30f, pivotY = height + 8;
-		int len = Math.round(pivotY - (py + ph * 0.66f));
+		int w = Math.round(pw * 0.44f);
+		float pivotX = px + pw * 0.12f, pivotY = height + 30;
+		int len = Math.round(pivotY - (py + ph * 0.50f));
 		if (len <= 12) return;
 		g.pose().pushMatrix();
 		g.pose().translate(pivotX, pivotY);
-		g.pose().rotate((float) Math.toRadians(14));
+		g.pose().rotate((float) Math.toRadians(24));
 		// the arm texture is 4x12; draw it row by row, flipped so the hand is at the top by the phone
 		for (int i = 0; i < 12; i++) {
 			int y0 = -len + i * len / 12, y1 = -len + (i + 1) * len / 12;
@@ -782,15 +822,26 @@ public class PhoneScreen extends Screen {
 				stand.setShiftKeyDown(f.sneaking());
 				stand.setPose(f.sneaking() ? Pose.CROUCHING : Pose.STANDING);
 			}
-			// frame head and shoulders, like a selfie camera
-			int y1 = sy + 14, y2 = sy + sh;
-			int half = (y2 - y1) / 2;
-			int scale = Math.round(sw * 0.95f);
-			float yOffset = 0.9f - (half - 56) / (float) scale;
+			// wide: their whole body like an F5 view; close-up: head and shoulders. Tap the video to switch.
+			int y1, y2, scale;
+			float yOffset;
+			if (wideView) {
+				y1 = sy + 52;
+				y2 = sy + sh - 50;
+				scale = Math.round((y2 - y1) * 0.44f);
+				yOffset = 0.0625f;
+			} else {
+				y1 = sy + 14;
+				y2 = sy + sh;
+				int half = (y2 - y1) / 2;
+				scale = Math.round(sw * 0.95f);
+				yOffset = 0.9f - (half - 56) / (float) scale;
+			}
 			if (!model(g, them, sx, y1, sx + sw, y2, scale, yOffset, lookX, lookY)) {
 				int fs = (int) (sw * 0.5f);
 				face(g, st.callId, st.callName, cx - fs / 2 + Math.round(-lookX * 0.3f), sy + 60 + Math.round(lookY * 0.2f), fs);
 			}
+			hit(sx, sy + 56, sx + sw, sy + sh - 48, () -> wideView = !wideView);
 		}
 
 		// top info shade
@@ -829,26 +880,29 @@ public class PhoneScreen extends Screen {
 		int barY = sy + sh - 44;
 		rrect(g, sx + 8, barY, sx + sw - 8, barY + 32, 16, 0xCC1C1C1E);
 		int cyb = barY + 16;
-		int step = (sw - 16) / 4;
+		int step = (sw - 16) / 5;
 		int bx0 = sx + 8 + step / 2;
 		boolean camOn = st.cameraOn;
 		controlButton(g, bx0, cyb, camOn ? 0x55FFFFFF : 0xFFFFFFFF, camOn ? "◉" : "⊘", camOn ? WHITE : 0xFF1C1C1E,
 			SmpPhoneClient::toggleCamera);
-		controlButton(g, bx0 + step, cyb, 0x55FFFFFF, "✉", WHITE, () -> {
+		boolean selfie = SmpPhoneClient.selfieOn();
+		controlButton(g, bx0 + step, cyb, selfie ? 0xFFFFFFFF : 0x55FFFFFF, "☺", selfie ? 0xFF1C1C1E : WHITE,
+			SmpPhoneClient::toggleSelfie);
+		controlButton(g, bx0 + step * 2, cyb, 0x55FFFFFF, "✉", WHITE, () -> {
 			st.callMinimized = true;
 			openChat(st.callId, st.callName);
 		});
-		controlButton(g, bx0 + step * 2, cyb, 0x55FFFFFF, "⌂", WHITE, () -> {
+		controlButton(g, bx0 + step * 3, cyb, 0x55FFFFFF, "⌂", WHITE, () -> {
 			st.callMinimized = true;
 			open(App.HOME);
 		});
-		controlButton(g, bx0 + step * 3, cyb, L_RED, "✕", WHITE, () -> SmpPhoneClient.callAction(Payloads.ACTION_HANGUP));
+		controlButton(g, bx0 + step * 4, cyb, L_RED, "✕", WHITE, () -> SmpPhoneClient.callAction(Payloads.ACTION_HANGUP));
 	}
 
 	private void controlButton(GuiGraphicsExtractor g, int cx, int cy, int bg, String glyph, int fg, Runnable action) {
-		circle(g, cx, cy, 11, bg);
+		circle(g, cx, cy, 10, bg);
 		icon(g, glyph, cx, cy, 1, fg);
-		hit(cx - 11, cy - 11, cx + 11, cy + 11, action);
+		hit(cx - 10, cy - 10, cx + 10, cy + 10, action);
 	}
 
 	/** Background behind them: the overworld panorama tinted for time and weather, or the Nether/End. */
@@ -933,9 +987,9 @@ public class PhoneScreen extends Screen {
 				return true;
 			}
 		}
-		// clicking outside the phone puts it away
+		// clicking outside the phone goes back to just holding it
 		if (event.x() < px || event.x() > px + pw || event.y() < py || event.y() > py + ph) {
-			onClose();
+			backToHeld();
 			return true;
 		}
 		return false;
@@ -986,7 +1040,7 @@ public class PhoneScreen extends Screen {
 			return true;
 		}
 		if (!typing && event.key() == KeyMappingHelper.getBoundKeyOf(SmpPhoneClient.openKey).getValue()) {
-			onClose();
+			backToHeld(); // press M again: cursor off, look around again
 			return true;
 		}
 		if (!typing && event.key() == InputConstants.KEY_BACKSPACE) {
@@ -1000,6 +1054,8 @@ public class PhoneScreen extends Screen {
 	public void removed() {
 		releaseMovement();
 		PhoneState.get().save();
+		SmpPhoneClient.mode = returningToHeld ? SmpPhoneClient.Mode.HELD : SmpPhoneClient.Mode.AWAY;
+		returningToHeld = false;
 		super.removed();
 	}
 }

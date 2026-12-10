@@ -65,6 +65,12 @@ final class VoiceBridge {
 		}
 
 		@Override
+		public void initialize(de.maxhenkel.voicechat.api.VoicechatApi voicechatApi) {
+			// grab the API right away, in case voice chat already started before we hooked in
+			if (voicechatApi instanceof VoicechatServerApi server) api = server;
+		}
+
+		@Override
 		public void registerEvents(EventRegistration registration) {
 			registration.registerEvent(VoicechatServerStartedEvent.class, e -> api = e.getVoicechat());
 			registration.registerEvent(VoicechatServerStoppedEvent.class, e -> api = null);

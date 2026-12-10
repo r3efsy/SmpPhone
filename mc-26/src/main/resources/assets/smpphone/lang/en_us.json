@@ -1,4 +1,5 @@
 {
-	"key.smpphone.open": "Open Phone",
+	"key.smpphone.open": "Phone (take out / cursor)",
+	"key.smpphone.away": "Put Phone Away",
 	"key.category.smpphone.phone": "SMP Phone"
 }

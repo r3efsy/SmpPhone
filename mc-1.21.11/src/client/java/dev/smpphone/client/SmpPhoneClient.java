@@ -33,7 +33,14 @@ import java.util.UUID;
 public class SmpPhoneClient implements ClientModInitializer {
 	public static final KeyMapping.Category CATEGORY =
 		KeyMapping.Category.register(Identifier.fromNamespaceAndPath(Payloads.MOD_ID, "phone"));
-	public static KeyMapping openKey;
+	public static KeyMapping openKey, awayKey;
+
+	/** AWAY: put away. HELD: in your hand, you can walk and look around. CURSOR: cursor out to tap things. */
+	public enum Mode { AWAY, HELD, CURSOR }
+
+	public static Mode mode = Mode.AWAY;
+	public static PhoneScreen phone;
+	private static net.minecraft.client.CameraType viewBeforeSelfie;
 
 	public record Ringtone(String name, Holder<SoundEvent> sound) {}
 
@@ -53,6 +60,8 @@ public class SmpPhoneClient implements ClientModInitializer {
 	public void onInitializeClient() {
 		openKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
 			"key.smpphone.open", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_M, CATEGORY));
+		awayKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+			"key.smpphone.away", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_BACKSPACE, CATEGORY));
 
 		ClientPlayNetworking.registerGlobalReceiver(IncomingMessage.TYPE, (payload, context) -> onMessage(payload));
 		ClientPlayNetworking.registerGlobalReceiver(Notice.TYPE, (payload, context) -> onNotice(payload));
@@ -64,7 +73,11 @@ public class SmpPhoneClient implements ClientModInitializer {
 
 		ClientTickEvents.END_CLIENT_TICK.register(this::tick);
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> PhoneState.get().load(serverKey(client)));
-		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> PhoneState.get().onDisconnect());
+		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			PhoneState.get().onDisconnect();
+			mode = Mode.AWAY;
+			restoreView();
+		});
 		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
 			Identifier.fromNamespaceAndPath(Payloads.MOD_ID, "phone_banner"), PhoneHud::render);
 	}
@@ -77,9 +90,24 @@ public class SmpPhoneClient implements ClientModInitializer {
 
 	private void tick(Minecraft mc) {
 		ticks++;
+		// M: take the phone out (walk and look around) -> M again: cursor -> M again: back to holding it
 		while (openKey.consumeClick()) {
-			if (mc.screen == null && mc.player != null) mc.setScreen(new PhoneScreen(PhoneState.get().inCall()));
+			if (mc.screen != null || mc.player == null) continue;
+			PhoneState st0 = PhoneState.get();
+			if (mode == Mode.AWAY) {
+				phone = new PhoneScreen(st0.inCall());
+				// a ringing call goes straight to the cursor so you can answer
+				mode = st0.callState == Payloads.STATE_INCOMING ? Mode.CURSOR : Mode.HELD;
+			} else {
+				mode = Mode.CURSOR;
+			}
+			if (mode == Mode.CURSOR) mc.setScreen(phone);
 		}
+		// Backspace while just holding it: put it away
+		while (awayKey.consumeClick()) {
+			if (mc.screen == null && mode == Mode.HELD) mode = Mode.AWAY;
+		}
+		if (mc.player == null) mode = Mode.AWAY;
 
 		PhoneState st = PhoneState.get();
 		if (st.callState == Payloads.STATE_INCOMING && ticks % 6 == 0) {
@@ -130,6 +158,7 @@ public class SmpPhoneClient implements ClientModInitializer {
 			play(mc, SoundEvents.NOTE_BLOCK_CHIME, 1.4f);
 		} else if (p.state() == Payloads.STATE_ENDED) {
 			play(mc, SoundEvents.NOTE_BLOCK_BASS, 0.7f);
+			restoreView();
 		}
 	}
 
@@ -178,6 +207,27 @@ public class SmpPhoneClient implements ClientModInitializer {
 		PhoneState st = PhoneState.get();
 		if (st.callId == null || !serverHasPhone()) return;
 		ClientPlayNetworking.send(new CallAction(st.callId, action, st.callVideo));
+	}
+
+	/** Selfie: switches your own game camera to the F5 front view, so you see yourself like they do. */
+	public static boolean selfieOn() {
+		return viewBeforeSelfie != null;
+	}
+
+	public static void toggleSelfie() {
+		var options = Minecraft.getInstance().options;
+		if (viewBeforeSelfie != null) {
+			restoreView();
+		} else {
+			viewBeforeSelfie = options.getCameraType();
+			options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
+		}
+	}
+
+	public static void restoreView() {
+		if (viewBeforeSelfie == null) return;
+		Minecraft.getInstance().options.setCameraType(viewBeforeSelfie);
+		viewBeforeSelfie = null;
 	}
 
 	public static void toggleCamera() {

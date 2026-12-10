@@ -14,6 +14,9 @@ public final class PhoneHud {
 	public static void render(GuiGraphicsExtractor g, DeltaTracker delta) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null || mc.gui.screen() instanceof PhoneScreen) return;
+		if (SmpPhoneClient.mode == SmpPhoneClient.Mode.HELD && SmpPhoneClient.phone != null) {
+			SmpPhoneClient.phone.drawHeld(g, g.guiWidth(), g.guiHeight(), 0f);
+		}
 		PhoneState st = PhoneState.get();
 		int sw = g.guiWidth();
 		long now = System.currentTimeMillis();
@@ -27,7 +30,7 @@ public final class PhoneHud {
 		}
 
 		// Call pill while in a call with the phone closed
-		if (st.callState == Payloads.STATE_CONNECTED || st.callState == Payloads.STATE_OUTGOING) {
+		if (SmpPhoneClient.mode == SmpPhoneClient.Mode.AWAY && (st.callState == Payloads.STATE_CONNECTED || st.callState == Payloads.STATE_OUTGOING)) {
 			String label = st.callState == Payloads.STATE_CONNECTED ? st.callTimer() : "Calling…";
 			String s = (st.callVideo ? "FaceTime " : "") + label + "  " + st.callName;
 			int w = Ui.font().width(s) + 18;
