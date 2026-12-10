@@ -1,0 +1,24 @@
+{
+	"schemaVersion": 1,
+	"id": "smpphone",
+	"version": "${version}",
+	"name": "SMP Phone",
+	"description": "A phone for your SMP: text players, call them and FaceTime them. Press M to open.",
+	"authors": ["You"],
+	"license": "MIT",
+	"environment": "*",
+	"entrypoints": {
+		"main": ["dev.smpphone.SmpPhone"],
+		"client": ["dev.smpphone.client.SmpPhoneClient"],
+		"voicechat": ["dev.smpphone.server.PhoneVoicechatPlugin"]
+	},
+	"depends": {
+		"fabricloader": ">=0.18.0",
+		"minecraft": "~1.21.11",
+		"java": ">=21",
+		"fabric-api": "*"
+	},
+	"suggests": {
+		"voicechat": "*"
+	}
+}

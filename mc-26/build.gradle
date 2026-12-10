@@ -1,0 +1,76 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+}
+
+// Pick the Minecraft version to build for:  ./gradlew build -Pmc=26.2   (default 26.3)
+def targets = [
+	'26.2': '0.161.1+26.2',
+	'26.3': '0.169.0+26.3',
+]
+def mc = project.findProperty('mc') ?: project.default_mc
+if (!targets.containsKey(mc)) throw new GradleException("Unsupported -Pmc=${mc}, use one of ${targets.keySet()}")
+def fabricApi = targets[mc]
+
+version = "${project.mod_version}+${mc}"
+group = project.maven_group
+
+base {
+	archivesName = project.archives_base_name
+}
+
+repositories {
+	// Simple Voice Chat API (optional, only used for real voice in calls)
+	maven {
+		name = 'henkelmax'
+		url = 'https://maven.maxhenkel.de/repository/public'
+	}
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"smpphone" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+// Version-specific code (just the key mapping type) lives in src/compat/<version>
+sourceSets {
+	client {
+		java {
+			srcDir "src/compat/${mc}/java"
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${mc}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${fabricApi}"
+
+	// Not bundled. If the server has Simple Voice Chat, calls use it for real voice.
+	compileOnly "de.maxhenkel.voicechat:voicechat-api:${project.voicechat_api_version}"
+}
+
+processResources {
+	def version = project.version
+	def mcVersion = mc
+	inputs.property "version", version
+	inputs.property "mc", mcVersion
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version, "mc": mcVersion
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}

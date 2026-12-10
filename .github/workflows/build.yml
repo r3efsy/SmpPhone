@@ -1,0 +1,35 @@
+name: Build SMP Phone jars
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mc: '1.21.11'
+            dir: mc-1.21.11
+            java: 21
+            args: ''
+          - mc: '26.2'
+            dir: mc-26
+            java: 25
+            args: '-Pmc=26.2'
+          - mc: '26.3'
+            dir: mc-26
+            java: 25
+            args: '-Pmc=26.3'
+    defaults:
+      run:
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - run: chmod +x gradlew && ./gradlew build ${{ matrix.args }} --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmpPhone-${{ matrix.mc }}
+          path: ${{ matrix.dir }}/build/libs/*.jar
