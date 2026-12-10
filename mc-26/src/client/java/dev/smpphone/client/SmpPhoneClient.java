@@ -76,7 +76,7 @@ public class SmpPhoneClient implements ClientModInitializer {
 	private void tick(Minecraft mc) {
 		ticks++;
 		while (openKey.consumeClick()) {
-			if (mc.gui.screen() == null && mc.player != null) mc.gui.setScreen(new PhoneScreen(false));
+			if (mc.gui.screen() == null && mc.player != null) mc.gui.setScreen(new PhoneScreen(PhoneState.get().inCall()));
 		}
 
 		PhoneState st = PhoneState.get();
@@ -123,7 +123,7 @@ public class SmpPhoneClient implements ClientModInitializer {
 		PhoneState st = PhoneState.get();
 		st.onCallState(p);
 		if (p.state() == Payloads.STATE_INCOMING) {
-			if (mc.gui.screen() == null) mc.gui.setScreen(new PhoneScreen(true));
+			// don't force the phone open (that would stop them moving); the HUD banner says to press M
 		} else if (p.state() == Payloads.STATE_CONNECTED) {
 			play(mc, SoundEvents.NOTE_BLOCK_CHIME, 1.4f);
 		} else if (p.state() == Payloads.STATE_ENDED) {

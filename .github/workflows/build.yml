@@ -32,7 +32,8 @@ jobs:
         with:
           distribution: temurin
           java-version: ${{ matrix.java }}
-      - run: chmod +x gradlew && ./gradlew build ${{ matrix.args }} --no-daemon --stacktrace
+      # retry once: downloads from Maven sometimes fail on GitHub's runners
+      - run: chmod +x gradlew && (./gradlew build ${{ matrix.args }} --no-daemon || (sleep 20 && ./gradlew build ${{ matrix.args }} --no-daemon --refresh-dependencies --stacktrace))
       - uses: actions/upload-artifact@v4
         with:
           name: SmpPhone-${{ matrix.mc }}

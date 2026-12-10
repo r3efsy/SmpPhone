@@ -128,6 +128,7 @@ public class PhoneScreen extends Screen {
 		boolean call = showingCall();
 		boolean lightBar; // white status bar text on dark screens
 
+		drawArm(g);
 		drawBody(g);
 		g.enableScissor(sx, sy, sx + sw, sy + sh);
 		if (call) {
@@ -160,6 +161,33 @@ public class PhoneScreen extends Screen {
 		input.setVisible(typing);
 		if (typing && getFocused() != input) setFocused(input);
 		if (typing) input.extractRenderState(g, mouseX, mouseY, partialTick);
+	}
+
+	/**
+	 * Your own arm (from your skin, sleeve included) coming up from the bottom of the screen and
+	 * holding the phone in your offhand, like the reference clips.
+	 */
+	private void drawArm(GuiGraphicsExtractor g) {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.player == null) return;
+		PlayerInfo me = info(mc.player.getUUID());
+		if (me == null) return;
+		net.minecraft.resources.Identifier skin = me.getSkin().body().texturePath();
+		int w = Math.round(pw * 0.40f);
+		float pivotX = px + pw * 0.30f, pivotY = height + 8;
+		int len = Math.round(pivotY - (py + ph * 0.66f));
+		if (len <= 12) return;
+		g.pose().pushMatrix();
+		g.pose().translate(pivotX, pivotY);
+		g.pose().rotate((float) Math.toRadians(14));
+		// the arm texture is 4x12; draw it row by row, flipped so the hand is at the top by the phone
+		for (int i = 0; i < 12; i++) {
+			int y0 = -len + i * len / 12, y1 = -len + (i + 1) * len / 12;
+			int v = 63 - i;
+			g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, skin, -w / 2, y0, 36, v, w, y1 - y0, 4, 1, 64, 64);
+			g.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, skin, -w / 2, y0, 52, v, w, y1 - y0, 4, 1, 64, 64);
+		}
+		g.pose().popMatrix();
 	}
 
 	private void drawBody(GuiGraphicsExtractor g) {
