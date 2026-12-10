@@ -222,6 +222,136 @@ public final class Ui {
 		return item == null || item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
 	}
 
+
+	/* ---------- pixel icons (the font draws these symbols as boxes, so they're drawn by hand) ---------- */
+
+	private static final java.util.Map<String, String[]> ICONS = new java.util.HashMap<>();
+	static {
+		ICONS.put("✉", new String[]{
+			".#######.",
+			"#########",
+			"#########",
+			"#########",
+			"#########",
+			".#######.",
+			"..##.....",
+			".#.......",
+		});
+		ICONS.put("☎", new String[]{
+			"##.......",
+			"###......",
+			"###......",
+			".##......",
+			".###.....",
+			"..###..##",
+			"...######",
+			"....#####",
+			"......##.",
+		});
+		ICONS.put("▶", new String[]{
+			"######...",
+			"#######.#",
+			"#######.#",
+			"#########",
+			"#######.#",
+			"#######.#",
+			"######...",
+		});
+		ICONS.put("⌂", new String[]{
+			"....#....",
+			"...###...",
+			"..#####..",
+			".#######.",
+			"#########",
+			".##...##.",
+			".##...##.",
+			".##...##.",
+		});
+		ICONS.put("✕", new String[]{
+			"##.....##",
+			"###...###",
+			".###.###.",
+			"..#####..",
+			"...###...",
+			"..#####..",
+			".###.###.",
+			"###...###",
+			"##.....##",
+		});
+		ICONS.put("◉", new String[]{
+			"..###....",
+			"#########",
+			"###...###",
+			"##.....##",
+			"##.....##",
+			"###...###",
+			"#########",
+		});
+		ICONS.put("⊘", new String[]{
+			"#.###...#",
+			"########.",
+			"###...#..",
+			"##...#.##",
+			"##..#..##",
+			"###....##",
+			"#.#######",
+		});
+		ICONS.put("☺", new String[]{
+			"...###...",
+			"..#####..",
+			"..#####..",
+			"...###...",
+			".........",
+			".#######.",
+			"#########",
+			"#########",
+		});
+		ICONS.put("⌖", new String[]{
+			"..#####..",
+			".##...##.",
+			".##...##.",
+			".##...##.",
+			"..#####..",
+			"...###...",
+			"....#....",
+		});
+		ICONS.put("★", new String[]{
+			"....#....",
+			"...###...",
+			"#########",
+			".#######.",
+			"..#####..",
+			".###.###.",
+			".##...##.",
+		});
+		ICONS.put("↑", new String[]{
+			"...#...",
+			"..###..",
+			".#####.",
+			"###.###",
+			"...#...",
+			"...#...",
+			"...#...",
+		});
+	}
+
+	/** Draws an icon centered on cx,cy. scale = size of one icon pixel in GUI pixels. Falls back to text. */
+	public static void icon(GuiGraphicsExtractor g, String key, int cx, int cy, int scale, int color) {
+		String[] rows = ICONS.get(key);
+		if (rows == null) {
+			center(g, key, cx + 1, cy - 4, color);
+			return;
+		}
+		int h = rows.length, w = rows[0].length();
+		int x0 = cx - (w * scale) / 2, y0 = cy - (h * scale) / 2;
+		for (int r = 0; r < h; r++) {
+			String row = rows[r];
+			for (int c = 0; c < w; c++) {
+				if (row.charAt(c) == '#') g.fill(x0 + c * scale, y0 + r * scale, x0 + (c + 1) * scale, y0 + (r + 1) * scale, color);
+			}
+		}
+	}
+
 	public static String ago(long time) {
 		long s = (System.currentTimeMillis() - time) / 1000;
 		if (s < 60) return "now";

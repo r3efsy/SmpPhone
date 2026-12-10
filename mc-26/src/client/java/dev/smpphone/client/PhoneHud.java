@@ -60,7 +60,7 @@ public final class PhoneHud {
 			Ui.roundFace(g, id, title, x + 7, y + 7, 16, bg, false);
 		} else {
 			Ui.rrect(g, x + 7, y + 7, x + 23, y + 23, 4, Ui.L_GREEN);
-			Ui.center(g, "✉", x + 15, y + 11, Ui.WHITE);
+			Ui.icon(g, "✉", x + 15, y + 15, 1, Ui.WHITE);
 		}
 		Ui.bold(g, Ui.trim(title, w - 60), x + 29, y + 6, light ? Ui.L_TEXT : Ui.WHITE);
 		Ui.text(g, "now", x + w - 7 - Ui.font().width("now"), y + 6, Ui.GRAY);

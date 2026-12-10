@@ -249,7 +249,7 @@ public class PhoneScreen extends Screen {
 		for (Note n : notes) {
 			rrect(g, sx + 6, y, sx + sw - 6, y + 28, 8, 0xEEF2F2F7);
 			rrect(g, sx + 11, y + 6, sx + 23, y + 18, 3, L_GREEN);
-			center(g, n.glyph, sx + 17, y + 8, WHITE);
+			icon(g, n.glyph, sx + 17, y + 12, 1, WHITE);
 			bold(g, trim(n.title, sw - 60), sx + 27, y + 5, L_TEXT);
 			text(g, n.when, sx + sw - 10 - font.width(n.when), y + 5, L_SEC);
 			text(g, trim(n.text, sw - 38), sx + 27, y + 16, 0xFF3C3C43);
@@ -299,7 +299,7 @@ public class PhoneScreen extends Screen {
 	private void appIcon(GuiGraphics g, int x, int y, int size, int color, String glyph, int badge, String label, Runnable action) {
 		rrect(g, x, y, x + size, y + size, 7, color);
 		g.fillGradient(x + 3, y + 1, x + size - 3, y + size / 2, 0x22FFFFFF, 0x00FFFFFF);
-		bigCenter(g, glyph, x + size / 2, y + size / 2 - 6, 1.5f, WHITE, false);
+		icon(g, glyph, x + size / 2, y + size / 2, Math.max(1, size / 12), WHITE);
 		if (badge > 0) {
 			String b = badge > 99 ? "99+" : String.valueOf(badge);
 			int bw = Math.max(11, font.width(b) + 5);
@@ -340,7 +340,7 @@ public class PhoneScreen extends Screen {
 
 	private void roundButton(GuiGraphics g, int cx, int cy, int r, int color, String glyph, int top, int bottom, Runnable action) {
 		circle(g, cx, cy, r, color);
-		center(g, glyph, cx + 1, cy - 4, WHITE);
+		icon(g, glyph, cx, cy, 1, WHITE);
 		if (cy - r >= top && cy + r <= bottom) hit(cx - r, cy - r, cx + r, cy + r, action);
 	}
 
@@ -405,8 +405,8 @@ public class PhoneScreen extends Screen {
 		hit(sx + 2, sy + 16, sx + 26, sy + 42, () -> open(App.MESSAGES));
 		roundFace(g, chatWith, chatName, cx - 8, sy + 15, 16, 0xFFF7F7F9, info(chatWith) != null);
 		bigCenter(g, trim(chatName, sw - 70), cx, sy + 34, 0.8f, L_TEXT, false);
-		bigCenter(g, "☎", sx + sw - 30, sy + 22, 1.3f, L_BLUE, false);
-		bigCenter(g, "▶", sx + sw - 12, sy + 22, 1.3f, L_BLUE, false);
+		icon(g, "☎", sx + sw - 30, sy + 26, 1, L_BLUE);
+		icon(g, "▶", sx + sw - 12, sy + 26, 1, L_BLUE);
 		hit(sx + sw - 38, sy + 17, sx + sw - 22, sy + 36, () -> SmpPhoneClient.startCall(chatWith, chatName, false));
 		hit(sx + sw - 20, sy + 17, sx + sw - 4, sy + 36, () -> SmpPhoneClient.startCall(chatWith, chatName, true));
 
@@ -464,7 +464,7 @@ public class PhoneScreen extends Screen {
 		rrect(g, sx + 8, sy + sh - 28, sx + sw - 26, sy + sh - 13, 7, L_CARD);
 		boolean canSend = !input.getValue().isBlank();
 		circle(g, sx + sw - 15, sy + sh - 20, 7, canSend ? L_BLUE : 0xFFC7C7CC);
-		center(g, "↑", sx + sw - 14, sy + sh - 24, WHITE);
+		icon(g, "↑", sx + sw - 15, sy + sh - 20, 1, WHITE);
 		hit(sx + sw - 23, sy + sh - 28, sx + sw - 7, sy + sh - 12, this::send);
 	}
 
@@ -553,7 +553,7 @@ public class PhoneScreen extends Screen {
 			row(g, y, id, name, L_TEXT, "FaceTime", L_SEC, null, false, true, 34);
 			int bx = sx + sw - 36;
 			rrect(g, bx, y + 6, bx + 29, y + 20, 7, L_GREEN);
-			center(g, "▶", bx + 15, y + 9, WHITE);
+			icon(g, "▶", bx + 15, y + 13, 1, WHITE);
 			hitIn(bx, y + 6, bx + 29, y + 20, listTop, bottom, () -> SmpPhoneClient.startCall(id, name, true));
 		}
 		g.disableScissor();
@@ -632,7 +632,7 @@ public class PhoneScreen extends Screen {
 		for (int i = 0; i < 4; i++) {
 			int x = sx + 7 + i * gap;
 			rrect(g, x + 1, by, x + gap - 1, by + 26, 6, L_CARD);
-			bigCenter(g, glyphs[i], x + gap / 2, by + 4, 1.2f, L_BLUE, false);
+			icon(g, glyphs[i], x + gap / 2, by + 10, 1, L_BLUE);
 			bigCenter(g, labels[i], x + gap / 2, by + 17, 0.6f, L_BLUE, false);
 			hit(x + 1, by, x + gap - 1, by + 26, actions[i]);
 		}
@@ -657,7 +657,7 @@ public class PhoneScreen extends Screen {
 		int fy = iy + 69;
 		rrect(g, sx + 7, fy, sx + sw - 7, fy + 20, 7, L_CARD);
 		rrect(g, sx + 13, fy + 5, sx + 23, fy + 15, 2, YELLOW);
-		center(g, "★", sx + 18, fy + 6, WHITE);
+		icon(g, "★", sx + 18, fy + 10, 1, WHITE);
 		text(g, c.favorite ? "Remove from Favorites" : "Add to Favorites", sx + 28, fy + 6, c.favorite ? L_RED : L_BLUE);
 		hit(sx + 7, fy, sx + sw - 7, fy + 20, () -> {
 			c.favorite = !c.favorite;
@@ -717,7 +717,7 @@ public class PhoneScreen extends Screen {
 
 	private void bigButton(GuiGraphics g, int cx, int cy, int color, String glyph, String label, Runnable action) {
 		circle(g, cx, cy, 12, color);
-		bigCenter(g, glyph, cx + 1, cy - 5, 1.3f, WHITE, false);
+		icon(g, glyph, cx, cy, 2, WHITE);
 		bigCenter(g, label, cx, cy + 15, 0.7f, WHITE, false);
 		hit(cx - 12, cy - 12, cx + 12, cy + 12, action);
 	}
@@ -757,8 +757,8 @@ public class PhoneScreen extends Screen {
 			// frame head and shoulders, like a selfie camera
 			int y1 = sy + 14, y2 = sy + sh;
 			int half = (y2 - y1) / 2;
-			int scale = Math.round(sw * 1.15f);
-			float yOffset = 0.9f - (half - 34) / (float) scale;
+			int scale = Math.round(sw * 0.95f);
+			float yOffset = 0.9f - (half - 56) / (float) scale;
 			if (!model(g, them, sx, y1, sx + sw, y2, scale, yOffset, lookX, lookY)) {
 				int fs = (int) (sw * 0.5f);
 				face(g, st.callId, st.callName, cx - fs / 2 + Math.round(-lookX * 0.3f), sy + 60 + Math.round(lookY * 0.2f), fs);
@@ -787,27 +787,40 @@ public class PhoneScreen extends Screen {
 			bigCenter(g, "off", px2 + pw2 / 2, py2 + ph2 / 2 - 3, 0.8f, GRAY, false);
 		}
 
+		// health, small, under the name
 		if (f != null && f.cameraOn()) {
-			String hp = "❤ " + Math.round(f.health()) + "/" + Math.round(f.maxHealth());
-			int w = font.width(hp) + 10;
-			rrect(g, sx + 7, sy + sh - 72, sx + 7 + w, sy + sh - 59, 6, 0x88000000);
-			text(g, hp, sx + 12, sy + sh - 69, 0xFFFF6B6B);
+			String hp = Math.round(f.health()) + "/" + Math.round(f.maxHealth());
+			int w = font.width(hp) + 16;
+			rrect(g, sx + 8, sy + 40, sx + 8 + w, sy + 52, 6, 0x88000000);
+			text(g, "\u2764", sx + 12, sy + 42, 0xFFFF5A5F);
+			text(g, hp, sx + 21, sy + 42, WHITE);
 		}
 
-		// controls: camera, message, home, and the red end button
-		int rowY = sy + sh - 48;
-		int step = (sw - 20) / 3;
-		roundButton(g, sx + 10 + step / 2, rowY, 9, st.cameraOn ? 0x66FFFFFF : 0xEEFFFFFF, st.cameraOn ? "◉" : "⊘", sy, sy + sh,
+		// controls: a dark bar with camera, message, home and the red end button, like iOS
+		g.fillGradient(sx, sy + sh - 70, sx + sw, sy + sh, 0x00000000, 0xAA000000);
+		int barY = sy + sh - 44;
+		rrect(g, sx + 8, barY, sx + sw - 8, barY + 32, 16, 0xCC1C1C1E);
+		int cyb = barY + 16;
+		int step = (sw - 16) / 4;
+		int bx0 = sx + 8 + step / 2;
+		boolean camOn = st.cameraOn;
+		controlButton(g, bx0, cyb, camOn ? 0x55FFFFFF : 0xFFFFFFFF, camOn ? "◉" : "⊘", camOn ? WHITE : 0xFF1C1C1E,
 			SmpPhoneClient::toggleCamera);
-		roundButton(g, sx + 10 + step + step / 2, rowY, 9, 0x66FFFFFF, "✉", sy, sy + sh, () -> {
+		controlButton(g, bx0 + step, cyb, 0x55FFFFFF, "✉", WHITE, () -> {
 			st.callMinimized = true;
 			openChat(st.callId, st.callName);
 		});
-		roundButton(g, sx + 10 + step * 2 + step / 2, rowY, 9, 0x66FFFFFF, "⌂", sy, sy + sh, () -> {
+		controlButton(g, bx0 + step * 2, cyb, 0x55FFFFFF, "⌂", WHITE, () -> {
 			st.callMinimized = true;
 			open(App.HOME);
 		});
-		roundButton(g, cx, sy + sh - 22, 10, L_RED, "✕", sy, sy + sh, () -> SmpPhoneClient.callAction(Payloads.ACTION_HANGUP));
+		controlButton(g, bx0 + step * 3, cyb, L_RED, "✕", WHITE, () -> SmpPhoneClient.callAction(Payloads.ACTION_HANGUP));
+	}
+
+	private void controlButton(GuiGraphics g, int cx, int cy, int bg, String glyph, int fg, Runnable action) {
+		circle(g, cx, cy, 11, bg);
+		icon(g, glyph, cx, cy, 1, fg);
+		hit(cx - 11, cy - 11, cx + 11, cy + 11, action);
 	}
 
 	/** Background behind them: the overworld panorama tinted for time and weather, or the Nether/End. */
@@ -908,9 +921,38 @@ public class PhoneScreen extends Screen {
 		return true;
 	}
 
+	/** Movement keys still work while the phone is open, so you can walk around with it (not while typing). */
+	private static net.minecraft.client.KeyMapping[] movementKeys() {
+		var o = Minecraft.getInstance().options;
+		return new net.minecraft.client.KeyMapping[]{o.keyUp, o.keyDown, o.keyLeft, o.keyRight, o.keyJump, o.keyShift, o.keySprint};
+	}
+
+	private static boolean passMovement(int key, boolean down) {
+		boolean found = false;
+		for (var m : movementKeys()) {
+			if (KeyBindingHelper.getBoundKeyOf(m).getValue() == key) {
+				m.setDown(down);
+				found = true;
+			}
+		}
+		return found;
+	}
+
+	private static void releaseMovement() {
+		for (var m : movementKeys()) m.setDown(false);
+	}
+
+	@Override
+	public boolean keyReleased(KeyEvent event) {
+		passMovement(event.key(), false);
+		return super.keyReleased(event);
+	}
+
 	@Override
 	public boolean keyPressed(KeyEvent event) {
 		boolean typing = input.isVisible() && input.isFocused();
+		if (typing) releaseMovement();
+		else if (passMovement(event.key(), true)) return true;
 		if (typing && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
 			send();
 			return true;
@@ -928,6 +970,7 @@ public class PhoneScreen extends Screen {
 
 	@Override
 	public void removed() {
+		releaseMovement();
 		PhoneState.get().save();
 		super.removed();
 	}
