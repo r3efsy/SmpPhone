@@ -158,6 +158,8 @@ public class SmpPhoneClient implements ClientModInitializer {
 		} else if (p.state() == Payloads.STATE_CONNECTED) {
 			play(mc, SoundEvents.NOTE_BLOCK_CHIME, 1.4f);
 			if (p.video() && st.cameraOn && !selfieOn()) toggleSelfie(); // front camera
+			// call connected: hide the cursor so you can look around while you talk
+			if (mc.gui.screen() instanceof PhoneScreen open) open.backToHeld();
 		} else if (p.state() == Payloads.STATE_ENDED) {
 			play(mc, SoundEvents.NOTE_BLOCK_BASS, 0.7f);
 			restoreView();
