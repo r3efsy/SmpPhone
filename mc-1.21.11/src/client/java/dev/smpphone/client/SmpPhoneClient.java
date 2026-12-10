@@ -71,6 +71,8 @@ public class SmpPhoneClient implements ClientModInitializer {
 			if (payload.player().equals(st.callId)) st.feed = payload;
 		});
 
+		ClientPlayNetworking.registerGlobalReceiver(Payloads.VideoDown.TYPE, (payload, context) -> VideoCam.receive(payload));
+
 		ClientTickEvents.END_CLIENT_TICK.register(this::tick);
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> PhoneState.get().load(serverKey(client)));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
@@ -121,6 +123,7 @@ public class SmpPhoneClient implements ClientModInitializer {
 		} else if (st.callState == Payloads.STATE_OUTGOING && ticks % 50 == 0) {
 			play(mc, SoundEvents.NOTE_BLOCK_BIT, 0.8f);
 		}
+		VideoCam.tick(mc);
 		if (ticks % 100 == 0) st.save();
 	}
 
@@ -156,6 +159,7 @@ public class SmpPhoneClient implements ClientModInitializer {
 			// don't force the phone open (that would stop them moving); the HUD banner says to press M
 		} else if (p.state() == Payloads.STATE_CONNECTED) {
 			play(mc, SoundEvents.NOTE_BLOCK_CHIME, 1.4f);
+			if (p.video() && st.cameraOn && !selfieOn()) toggleSelfie(); // front camera
 		} else if (p.state() == Payloads.STATE_ENDED) {
 			play(mc, SoundEvents.NOTE_BLOCK_BASS, 0.7f);
 			restoreView();
@@ -233,6 +237,8 @@ public class SmpPhoneClient implements ClientModInitializer {
 	public static void toggleCamera() {
 		PhoneState st = PhoneState.get();
 		st.cameraOn = !st.cameraOn;
+		if (!st.cameraOn) restoreView();
+		else if (!selfieOn()) toggleSelfie();
 		if (serverHasPhone()) ClientPlayNetworking.send(new SetCamera(st.cameraOn));
 	}
 }

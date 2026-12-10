@@ -42,6 +42,7 @@ public final class CallManager {
 	}
 
 	private static final Map<UUID, Call> CALLS = new HashMap<>();
+	private static final Map<UUID, Long> LAST_FRAME = new HashMap<>();
 
 	private CallManager() {}
 
@@ -157,6 +158,23 @@ public final class CallManager {
 				send(a, feedOf(b, call.calleeCam));
 				send(b, feedOf(a, call.callerCam));
 			}
+		}
+	}
+
+	/** Passes a FaceTime frame on to the other person (only in a connected FaceTime with the camera on). */
+	public static void relayVideo(MinecraftServer server, ServerPlayer player, dev.smpphone.network.Payloads.VideoUp frame) {
+		Call call = CALLS.get(player.getUUID());
+		if (call == null || !call.connected || !call.video) return;
+		boolean isCaller = call.caller.equals(player.getUUID());
+		if (!(isCaller ? call.callerCam : call.calleeCam)) return;
+		if (frame.w() <= 0 || frame.h() <= 0 || frame.w() * frame.h() > 16384) return;
+		long now = System.currentTimeMillis();
+		Long last = LAST_FRAME.get(player.getUUID());
+		if (last != null && now - last < 120) return; // at most ~8 frames a second
+		LAST_FRAME.put(player.getUUID(), now);
+		ServerPlayer other = server.getPlayerList().getPlayer(isCaller ? call.callee : call.caller);
+		if (other != null) {
+			send(other, new dev.smpphone.network.Payloads.VideoDown(player.getUUID(), frame.w(), frame.h(), frame.data()));
 		}
 	}
 

@@ -8,6 +8,8 @@ import dev.smpphone.network.Payloads.IncomingMessage;
 import dev.smpphone.network.Payloads.Notice;
 import dev.smpphone.network.Payloads.SendMessage;
 import dev.smpphone.network.Payloads.SetCamera;
+import dev.smpphone.network.Payloads.VideoDown;
+import dev.smpphone.network.Payloads.VideoUp;
 import dev.smpphone.server.CallManager;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -35,6 +37,8 @@ public class SmpPhone implements ModInitializer {
 		PayloadTypeRegistry.playC2S().register(SendMessage.TYPE, SendMessage.CODEC);
 		PayloadTypeRegistry.playC2S().register(CallAction.TYPE, CallAction.CODEC);
 		PayloadTypeRegistry.playC2S().register(SetCamera.TYPE, SetCamera.CODEC);
+		PayloadTypeRegistry.playC2S().register(VideoUp.TYPE, VideoUp.CODEC);
+		PayloadTypeRegistry.playS2C().register(VideoDown.TYPE, VideoDown.CODEC);
 		PayloadTypeRegistry.playS2C().register(IncomingMessage.TYPE, IncomingMessage.CODEC);
 		PayloadTypeRegistry.playS2C().register(Notice.TYPE, Notice.CODEC);
 		PayloadTypeRegistry.playS2C().register(CallState.TYPE, CallState.CODEC);
@@ -46,6 +50,8 @@ public class SmpPhone implements ModInitializer {
 			(payload, context) -> CallManager.handle(context.server(), context.player(), payload));
 		ServerPlayNetworking.registerGlobalReceiver(SetCamera.TYPE,
 			(payload, context) -> CallManager.setCamera(context.player(), payload.on()));
+		ServerPlayNetworking.registerGlobalReceiver(VideoUp.TYPE,
+			(payload, context) -> CallManager.relayVideo(context.server(), context.player(), payload));
 
 		ServerTickEvents.END_SERVER_TICK.register(CallManager::tick);
 		ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {

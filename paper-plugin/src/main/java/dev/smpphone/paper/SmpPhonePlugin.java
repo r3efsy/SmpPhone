@@ -23,11 +23,14 @@ public final class SmpPhonePlugin extends JavaPlugin implements Listener, Plugin
 	static final String SEND_MESSAGE = "smpphone:send_message";
 	static final String CALL_ACTION = "smpphone:call_action";
 	static final String SET_CAMERA = "smpphone:set_camera";
+	static final String VIDEO_FRAME = "smpphone:video_frame";
 	// server -> client
 	static final String INCOMING_MESSAGE = "smpphone:incoming_message";
 	static final String NOTICE = "smpphone:notice";
 	static final String CALL_STATE = "smpphone:call_state";
 	static final String FACE_FEED = "smpphone:face_feed";
+	static final String VIDEO_FEED = "smpphone:video_feed";
+	static final int MAX_VIDEO_BYTES = 30000;
 
 	static final int MAX_MESSAGE = 256;
 
@@ -38,10 +41,10 @@ public final class SmpPhonePlugin extends JavaPlugin implements Listener, Plugin
 	public void onEnable() {
 		calls = new CallManager(this);
 		var messenger = getServer().getMessenger();
-		for (String ch : new String[]{SEND_MESSAGE, CALL_ACTION, SET_CAMERA}) {
+		for (String ch : new String[]{SEND_MESSAGE, CALL_ACTION, SET_CAMERA, VIDEO_FRAME}) {
 			messenger.registerIncomingPluginChannel(this, ch, this);
 		}
-		for (String ch : new String[]{INCOMING_MESSAGE, NOTICE, CALL_STATE, FACE_FEED}) {
+		for (String ch : new String[]{INCOMING_MESSAGE, NOTICE, CALL_STATE, FACE_FEED, VIDEO_FEED}) {
 			messenger.registerOutgoingPluginChannel(this, ch);
 		}
 		getServer().getPluginManager().registerEvents(this, this);
@@ -77,6 +80,7 @@ public final class SmpPhonePlugin extends JavaPlugin implements Listener, Plugin
 				case SEND_MESSAGE -> handleMessage(player, in.uuid(), in.utf(MAX_MESSAGE * 2));
 				case CALL_ACTION -> calls.handle(player, in.uuid(), in.varInt(), in.bool());
 				case SET_CAMERA -> calls.setCamera(player, in.bool());
+				case VIDEO_FRAME -> calls.relayVideo(player, in.varInt(), in.varInt(), in.bytes(MAX_VIDEO_BYTES));
 				default -> { }
 			}
 		} catch (IOException e) {

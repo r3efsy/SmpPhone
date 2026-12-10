@@ -113,6 +113,15 @@ public final class PhoneState {
 	private boolean wasIncoming, wasConnected;
 	public FaceFeed feed;
 
+	// latest live FaceTime frame from the other person
+	public int[] video;
+	public int videoW, videoH;
+	public long videoAt;
+
+	public boolean hasLiveVideo() {
+		return video != null && System.currentTimeMillis() - videoAt < 2500;
+	}
+
 	// Banner shown on the HUD when the phone is put away
 	public UUID bannerId;
 	public String bannerTitle, bannerText;
@@ -305,6 +314,7 @@ public final class PhoneState {
 			case Payloads.STATE_ENDED -> {
 				endedAt = now;
 				feed = null;
+				video = null;
 				if (prev != Payloads.STATE_ENDED) {
 					int kind = wasIncoming ? (wasConnected ? RECENT_IN : RECENT_MISSED) : RECENT_OUT;
 					data.recents.add(0, new Recent(callId, callName, kind, callVideo, now));

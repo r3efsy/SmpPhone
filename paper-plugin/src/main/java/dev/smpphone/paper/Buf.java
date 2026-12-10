@@ -51,6 +51,14 @@ final class Buf {
 		boolean bool() throws IOException {
 			return in.readBoolean();
 		}
+
+		byte[] bytes(int max) throws IOException {
+			int len = varInt();
+			if (len < 0 || len > max) throw new IOException("Byte array too long");
+			byte[] b = in.readNBytes(len);
+			if (b.length != len) throw new IOException("Byte array cut off");
+			return b;
+		}
 	}
 
 	static final class Writer {
@@ -113,6 +121,16 @@ final class Buf {
 		Writer i64(long v) {
 			try {
 				out.writeLong(v);
+			} catch (IOException e) {
+				throw new IllegalStateException(e);
+			}
+			return this;
+		}
+
+		Writer bytes(byte[] data) {
+			varInt(data.length);
+			try {
+				out.write(data);
 			} catch (IOException e) {
 				throw new IllegalStateException(e);
 			}

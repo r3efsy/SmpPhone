@@ -38,6 +38,7 @@ final class CallManager {
 
 	private final SmpPhonePlugin plugin;
 	private final Map<UUID, Call> calls = new HashMap<>();
+	private final Map<UUID, Long> lastFrame = new HashMap<>();
 
 	CallManager(SmpPhonePlugin plugin) {
 		this.plugin = plugin;
@@ -109,6 +110,24 @@ final class CallManager {
 		if (call == null) return;
 		if (!call.connected && call.caller.equals(player.getUniqueId())) end(call, "Cancelled", "Missed call");
 		else end(call, "Call ended", "Call ended");
+	}
+
+	/** Passes a FaceTime frame on to the other person (only in a connected FaceTime with the camera on). */
+	void relayVideo(Player player, int w, int h, byte[] data) {
+		Call call = calls.get(player.getUniqueId());
+		if (call == null || !call.connected || !call.video) return;
+		boolean isCaller = call.caller.equals(player.getUniqueId());
+		if (!(isCaller ? call.callerCam : call.calleeCam)) return;
+		if (w <= 0 || h <= 0 || w * h > 16384) return;
+		long now = System.currentTimeMillis();
+		Long last = lastFrame.get(player.getUniqueId());
+		if (last != null && now - last < 120) return; // at most ~8 frames a second
+		lastFrame.put(player.getUniqueId(), now);
+		Player other = plugin.getServer().getPlayer(isCaller ? call.callee : call.caller);
+		if (other != null) {
+			plugin.send(other, SmpPhonePlugin.VIDEO_FEED,
+				new Buf.Writer().uuid(player.getUniqueId()).varInt(w).varInt(h).bytes(data).bytes());
+		}
 	}
 
 	void setCamera(Player player, boolean on) {

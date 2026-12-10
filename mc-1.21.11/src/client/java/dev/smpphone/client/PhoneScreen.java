@@ -797,7 +797,9 @@ public class PhoneScreen extends Screen {
 		FaceFeed f = st.feed;
 		int cx = sx + sw / 2;
 
-		if (f == null || !f.cameraOn()) {
+		if (st.hasLiveVideo() && (f == null || f.cameraOn())) {
+			drawVideo(g, st.video, st.videoW, st.videoH);
+		} else if (f == null || !f.cameraOn()) {
 			g.fill(sx, sy, sx + sw, sy + sh, 0xFF1C1C1E);
 			int fs = Math.min(56, sw / 2);
 			roundFace(g, st.callId, st.callName, cx - fs / 2, sy + 80, fs, 0xFF1C1C1E, false);
@@ -902,6 +904,23 @@ public class PhoneScreen extends Screen {
 		circle(g, cx, cy, 10, bg);
 		icon(g, glyph, cx, cy, 1, fg);
 		hit(cx - 10, cy - 10, cx + 10, cy + 10, action);
+	}
+
+	/** The other person's live camera picture, scaled to fill the screen (same-color runs drawn together). */
+	private void drawVideo(GuiGraphics g, int[] px, int w, int h) {
+		for (int y = 0; y < h; y++) {
+			int y0 = sy + y * sh / h, y1 = sy + (y + 1) * sh / h;
+			if (y1 <= y0) continue;
+			int row = y * w;
+			int x = 0;
+			while (x < w) {
+				int c = px[row + x];
+				int e = x + 1;
+				while (e < w && px[row + e] == c) e++;
+				g.fill(sx + x * sw / w, y0, sx + e * sw / w, y1, c);
+				x = e;
+			}
+		}
 	}
 
 	/** Background behind them: the overworld panorama tinted for time and weather, or the Nether/End. */

@@ -29,6 +29,8 @@ public final class Payloads {
 	public static final int DIM_END = 2;
 
 	public static final int MAX_MESSAGE = 256;
+	public static final int MAX_VIDEO_BYTES = 30000;
+	public static final int VIDEO_W = 64, VIDEO_H = 128;
 
 	private Payloads() {}
 
@@ -98,7 +100,52 @@ public final class Payloads {
 		}
 	}
 
+	/** One small frame of what the player's game shows, for FaceTime. Deflated RGB565, w*h pixels. */
+	public record VideoUp(int w, int h, byte[] data) implements CustomPacketPayload {
+		public static final Type<VideoUp> TYPE = new Type<>(id("video_frame"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, VideoUp> CODEC =
+			StreamCodec.ofMember(VideoUp::write, VideoUp::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeVarInt(w);
+			buf.writeVarInt(h);
+			buf.writeByteArray(data);
+		}
+
+		private static VideoUp read(RegistryFriendlyByteBuf buf) {
+			return new VideoUp(buf.readVarInt(), buf.readVarInt(), buf.readByteArray(MAX_VIDEO_BYTES));
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
+
 	/* ---------------- server -> client ---------------- */
+
+	/** A FaceTime frame from the other person, relayed by the server. */
+	public record VideoDown(UUID from, int w, int h, byte[] data) implements CustomPacketPayload {
+		public static final Type<VideoDown> TYPE = new Type<>(id("video_feed"));
+		public static final StreamCodec<RegistryFriendlyByteBuf, VideoDown> CODEC =
+			StreamCodec.ofMember(VideoDown::write, VideoDown::read);
+
+		private void write(RegistryFriendlyByteBuf buf) {
+			buf.writeUUID(from);
+			buf.writeVarInt(w);
+			buf.writeVarInt(h);
+			buf.writeByteArray(data);
+		}
+
+		private static VideoDown read(RegistryFriendlyByteBuf buf) {
+			return new VideoDown(buf.readUUID(), buf.readVarInt(), buf.readVarInt(), buf.readByteArray(MAX_VIDEO_BYTES));
+		}
+
+		@Override
+		public Type<? extends CustomPacketPayload> type() {
+			return TYPE;
+		}
+	}
 
 	public record IncomingMessage(UUID from, String fromName, String text) implements CustomPacketPayload {
 		public static final Type<IncomingMessage> TYPE = new Type<>(id("incoming_message"));
