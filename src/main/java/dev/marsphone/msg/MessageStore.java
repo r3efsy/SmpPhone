@@ -22,7 +22,7 @@ public final class MessageStore {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static final int MAX_PER_CONVO = 300;
 
-	public static final int QUEUED = 0, SENT = 1, DELIVERED = 2;
+	public static final int QUEUED = 0, SENT = 1, DELIVERED = 2, READ = 3;
 
 	public static final class Contact {
 		public UUID id;
@@ -40,6 +40,12 @@ public final class MessageStore {
 		public String text = "";
 		/** Non-null for a GIF message: the GIF's https URL. */
 		public String gif;
+		/** Non-null for a photo message: path of the JPEG on disk. */
+		public String photo;
+		/** Photo upload progress 0..100 (mine, while sending). */
+		public int progress = 100;
+		/** When the other person read it (mine, status READ). */
+		public long readAt;
 		public long time = System.currentTimeMillis();
 		public boolean edited;
 		public boolean deleted;
@@ -53,11 +59,24 @@ public final class MessageStore {
 		public List<Msg> msgs = new ArrayList<>();
 		public int unread;
 		public long last;
+		/** Last message id we told them we read (so we don't repeat read receipts). */
+		public String readSent;
+	}
+
+	/** A FaceTime call in the Recents list. result: answered, missed, declined, cancelled, no answer. */
+	public static final class Call {
+		public UUID peer;
+		public String name;
+		public boolean incoming;
+		public String result = "answered";
+		public long time = System.currentTimeMillis();
+		public int seconds;
 	}
 
 	private static final class Data {
 		Map<String, Contact> contacts = new LinkedHashMap<>();
 		Map<String, Convo> convos = new LinkedHashMap<>();
+		List<Call> calls = new ArrayList<>();
 	}
 
 	private static Data data = new Data();
@@ -76,6 +95,7 @@ public final class MessageStore {
 				if (d != null) {
 					if (d.contacts == null) d.contacts = new LinkedHashMap<>();
 					if (d.convos == null) d.convos = new LinkedHashMap<>();
+					if (d.calls == null) d.calls = new ArrayList<>();
 					data = d;
 				}
 			} catch (Exception e) {
@@ -180,6 +200,24 @@ public final class MessageStore {
 		for (Convo c : data.convos.values()) n += c.unread;
 		return n;
 	}
+
+	public static List<Call> calls() {
+		return data.calls;
+	}
+
+	public static void addCall(Call c) {
+		data.calls.add(0, c);
+		while (data.calls.size() > 60) data.calls.remove(data.calls.size() - 1);
+		markDirty();
+	}
+
+	public static int missedCalls() {
+		int n = 0;
+		for (Call c : data.calls) if (c.incoming && "missed".equals(c.result) && c.time > lastCallsSeen) n++;
+		return n;
+	}
+
+	public static long lastCallsSeen = System.currentTimeMillis();
 
 	public static void clearAll() {
 		data.convos.clear();

@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** All apps, in home screen order. The first four also sit in the dock. */
 public final class AppRegistry {
 	private static final Map<String, PhoneApp> APPS = new LinkedHashMap<>();
 
@@ -14,9 +13,11 @@ public final class AppRegistry {
 
 	public static void registerDefaults() {
 		register(new MessagesApp());
+		register(new FaceTimeApp());
 		register(new CameraApp());
 		register(new PhotosApp());
 		register(new ContactsApp());
+		register(new ClockApp());
 		register(new SettingsApp());
 	}
 

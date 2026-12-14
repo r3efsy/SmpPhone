@@ -1,18 +1,17 @@
 package dev.marsphone.apps;
 
+import dev.marsphone.msg.CallManager;
 import dev.marsphone.msg.MessageStore;
 import dev.marsphone.msg.MessageStore.Contact;
 import dev.marsphone.msg.Transport;
-import dev.marsphone.ui.AppContext;
+import dev.marsphone.ui.Canvas;
+import dev.marsphone.ui.Ctx;
 import dev.marsphone.ui.Gfx;
-import dev.marsphone.ui.InputSpec;
 import dev.marsphone.ui.Notifications;
 import dev.marsphone.ui.PhoneOS;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.multiplayer.PlayerInfo;
-import net.minecraft.util.Mth;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -20,26 +19,26 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Contacts. Adding someone sends them a hidden "hello"; if they run Mars Phone their phone answers and
- * they become a confirmed contact you can message. Online players are listed below for quick adding.
- * Tap a confirmed contact to message them; right-click (or the trash icon) removes a contact.
+ * Contacts: My Card, your Mars Phone contacts (with skin heads and online dots), players online now
+ * (tap Add: a hidden request; they become a contact when their phone answers), a contact card with
+ * message / FaceTime buttons, and add-by-username.
  */
 public final class ContactsApp implements PhoneApp {
 	private static final long HELLO_TIMEOUT = 15_000;
 
 	private boolean adding;
-	private double scroll;
-	private int maxScroll;
+	private UUID card;
+	private double scroll, maxScroll;
 
 	@Override public String id() { return "contacts"; }
 	@Override public String name() { return "Contacts"; }
-	@Override public int color() { return 0xFF8E8E93; }
-	@Override public String icon() { return "contacts"; }
+	@Override public String icon() { return "app_contacts"; }
 
 	@Override
 	public boolean back(PhoneOS os) {
-		if (adding) {
+		if (adding || card != null) {
 			adding = false;
+			card = null;
 			return true;
 		}
 		return false;
@@ -47,153 +46,182 @@ public final class ContactsApp implements PhoneApp {
 
 	@Override
 	public void scroll(double amount) {
-		scroll = Mth.clamp(scroll - amount * 16, 0, maxScroll);
+		scroll = AppUi.clamp(scroll - amount * 46, 0, maxScroll);
 	}
 
 	@Override
-	public void render(AppContext c) {
-		if (adding) renderAdd(c);
-		else renderList(c);
+	public void render(Ctx x) {
+		if (adding) add(x);
+		else if (card != null) card(x);
+		else list(x);
 	}
 
-	private void renderAdd(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
-		int top = AppUi.header(c, "Add Contact", () -> adding = false, null, null);
-		int fy = top + 10;
-		Gfx.rrect(g, c.x + 8, fy, c.right() - 8, fy + 18, 7, Gfx.CARD);
-		c.input(new InputSpec("add-contact", c.x + 14, fy + 5, c.w - 28, "Minecraft username", 16, Gfx.TEXT, this::addByName));
-		int y = fy + 26;
-		for (String line : Gfx.wrap("They need to be online and have Mars Phone. Press Enter to send a contact request.", c.w - 20)) {
-			Gfx.center(g, line, c.cx(), y, Gfx.SEC);
-			y += 10;
-		}
-		AppUi.button(c, c.x + 24, y + 8, c.right() - 24, y + 24, "Send request", Gfx.BLUE, Gfx.WHITE,
-			() -> addByName(c.os.inputText()));
-	}
-
-	private void addByName(String name) {
-		if (name == null || name.isBlank()) return;
-		PlayerInfo info = find(name.strip());
-		if (info == null) {
-			Notifications.toast(name.strip() + " isn't online");
-			return;
-		}
+	private void list(Ctx x) {
+		Canvas c = x.c;
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player != null && info.getProfile().id().equals(mc.player.getUUID())) {
-			Notifications.toast("That's you!");
-			return;
-		}
-		Transport.hello(info.getProfile().id(), info.getProfile().name());
-		Notifications.toast("Request sent to " + info.getProfile().name());
-		adding = false;
-	}
+		c.fill(0, 0, Ctx.W, Ctx.H, 0xFFFFFFFF);
+		AppUi.iconButton(x, "g_plus", Ctx.W - 30, 72, 22, AppUi.BLUE, () -> adding = true);
+		AppUi.largeTitle(x, "Contacts", 92);
 
-	private static PlayerInfo find(String name) {
-		ClientPacketListener conn = Minecraft.getInstance().getConnection();
-		if (conn == null) return null;
-		for (PlayerInfo p : conn.getOnlinePlayers()) if (p.getProfile().name().equalsIgnoreCase(name)) return p;
-		return null;
-	}
-
-	private void renderList(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
-		int top = AppUi.bigTitle(c, "Contacts", "plus", () -> adding = true);
-		int bottom = c.bottom();
 		List<Contact> contacts = MessageStore.contacts();
-
-		// online players who aren't contacts yet
 		List<PlayerInfo> others = new ArrayList<>();
-		Minecraft mc = Minecraft.getInstance();
 		ClientPacketListener conn = mc.getConnection();
 		if (conn != null && mc.player != null) {
 			for (PlayerInfo p : conn.getOnlinePlayers()) {
 				UUID id = p.getProfile().id();
-				if (id.equals(mc.player.getUUID()) || MessageStore.contact(id) != null) continue;
-				others.add(p);
+				if (!id.equals(mc.player.getUUID()) && MessageStore.contact(id) == null) others.add(p);
 			}
 			others.sort(Comparator.comparing(p -> p.getProfile().name().toLowerCase()));
 		}
-
-		int rowH = 28, sectionH = 16;
-		int content = sectionH + Math.max(1, contacts.size()) * rowH + (others.isEmpty() ? 0 : sectionH + others.size() * rowH);
+		double top = 140, bottom = Ctx.H - Ctx.BOTTOM, rowH = 58;
+		double content = 86 + 30 + Math.max(1, contacts.size()) * rowH + (others.isEmpty() ? 0 : 30 + others.size() * rowH);
 		maxScroll = Math.max(0, content - (bottom - top));
-		int y = top - (int) scroll;
+		c.clipRect(0, top, Ctx.W, bottom - top);
+		double y = top - scroll;
 
-		y = section(g, c, "MARS PHONE CONTACTS", y, top, bottom);
+		// my card
+		if (mc.player != null) {
+			c.head(mc.player.getUUID(), mc.player.getName().getString(), 18, y + 10, 62);
+			c.text(mc.player.getName().getString(), 94, y + 20, 20, Canvas.SEMIBOLD, AppUi.TEXT);
+			c.text("My Card", 94, y + 46, 14, Canvas.REGULAR, AppUi.GRAY);
+		}
+		y += 86;
+		y = section(c, "MARS PHONE", y);
 		if (contacts.isEmpty()) {
-			AppUi.textClip(g, "None yet: add someone below or tap +", c.x + 10, y + 9, top, bottom, Gfx.SEC);
+			c.text("No contacts yet — add someone online below.", 20, y + 18, 14, Canvas.REGULAR, AppUi.GRAY);
 			y += rowH;
 		}
 		long now = System.currentTimeMillis();
 		for (Contact ct : contacts) {
-			int y2 = y + rowH;
-			if (y >= top && y2 <= bottom) {
-				boolean hover = c.hover(c.x, y, c.right() - 24, y2);
-				g.fill(c.x, y, c.right(), y2, hover ? 0xFFF7F7F9 : Gfx.CARD);
-				Gfx.roundFace(g, ct.id, ct.name, c.x + 8, y + 5, 18, hover ? 0xFFF7F7F9 : Gfx.CARD);
-				if (Gfx.online(ct.id)) Gfx.circle(g, c.x + 24, y + 21, 3, Gfx.GREEN);
-				Gfx.text(g, Gfx.trim(ct.name, c.w - 70), c.x + 32, y + 5, Gfx.TEXT);
+			if (y + rowH > top && y < bottom) {
+				if (x.hover(0, Math.max(y, top), Ctx.W, rowH)) c.fill(0, y, Ctx.W, rowH, 0xFFF2F2F7);
+				c.head(ct.id, ct.name, 18, y + 9, 40);
+				if (Gfx.online(ct.id)) c.onlineDot(52, y + 43, 5, 0xFFFFFFFF);
+				c.text(ct.name, 72, y + 10, 17, Canvas.REGULAR, AppUi.TEXT);
 				String status;
-				int color;
+				int col;
 				if (ct.hasMod) {
-					status = "Mars Phone";
-					color = Gfx.GREEN;
+					status = Gfx.online(ct.id) ? "Online" : "Offline";
+					col = Gfx.online(ct.id) ? AppUi.GREEN : AppUi.GRAY;
 				} else if (ct.helloSentAt > 0 && now - ct.helloSentAt < HELLO_TIMEOUT) {
-					status = "Waiting for reply…";
-					color = Gfx.ORANGE;
+					status = "Request sent…";
+					col = 0xFFFF9500;
 				} else {
-					status = "No reply · tap to retry";
-					color = Gfx.SEC;
+					status = "No Mars Phone yet · tap to retry";
+					col = AppUi.GRAY;
 				}
-				Gfx.text(g, status, c.x + 32, y + 16, color);
-				g.fill(c.x + 32, y2 - 1, c.right(), y2, Gfx.SEP);
-				// trash
-				int tx = c.right() - 12;
-				boolean th = c.hover(tx - 9, y, tx + 9, y2);
-				Gfx.icon(g, "trash", tx, y + 14, 1, th ? Gfx.RED : 0xFFC7C7CC);
+				c.text(status, 72, y + 33, 13, Canvas.REGULAR, col);
+				c.fill(72, y + rowH - 0.6, Ctx.W - 72, 0.6, AppUi.SEP);
 				UUID id = ct.id;
 				String name = ct.name;
 				boolean confirmed = ct.hasMod;
-				Runnable remove = () -> {
-					MessageStore.removeContact(id);
-					Notifications.toast("Removed " + name);
-				};
-				c.hit(c.x, y, c.right() - 24, y2, () -> {
-					if (confirmed) MessagesApp.openThread(c.os, id, name);
+				x.hitIn(0, y, Ctx.W, rowH, top, bottom, () -> {
+					if (confirmed) card = id;
 					else if (Gfx.online(id)) {
 						Transport.hello(id, name);
 						Notifications.toast("Request sent again");
 					} else Notifications.toast(name + " is offline");
-				}, remove);
-				c.hit(tx - 9, y, tx + 9, y2, remove);
+				}, () -> {
+					MessageStore.removeContact(id);
+					Notifications.toast("Removed " + name);
+				});
 			}
-			y = y2;
+			y += rowH;
 		}
-
 		if (!others.isEmpty()) {
-			y = section(g, c, "ONLINE NOW", y, top, bottom);
+			y = section(c, "ONLINE NOW", y);
 			for (PlayerInfo p : others) {
-				int y2 = y + rowH;
-				if (y >= top && y2 <= bottom) {
-					g.fill(c.x, y, c.right(), y2, Gfx.CARD);
+				if (y + rowH > top && y < bottom) {
 					UUID id = p.getProfile().id();
 					String name = p.getProfile().name();
-					Gfx.roundFace(g, id, name, c.x + 8, y + 5, 18, Gfx.CARD);
-					Gfx.text(g, Gfx.trim(name, c.w - 80), c.x + 32, y + 10, Gfx.TEXT);
-					AppUi.button(c, c.right() - 40, y + 6, c.right() - 6, y + 22, "Add", 0xFFE5F0FF, Gfx.BLUE, () -> {
+					c.head(id, name, 18, y + 9, 40);
+					c.text(name, 72, y + 19, 17, Canvas.REGULAR, AppUi.TEXT);
+					boolean h = x.hover(Ctx.W - 86, y + 13, 70, 32);
+					c.rrect(Ctx.W - 86, y + 13, 70, 32, 16, h ? 0xFFD6E8FF : 0xFFE8F1FF);
+					c.textC("Add", Ctx.W - 51, y + 20, 15, Canvas.SEMIBOLD, AppUi.BLUE);
+					x.hitIn(Ctx.W - 86, y + 13, 70, 32, top, bottom, () -> {
 						Transport.hello(id, name);
 						Notifications.toast("Request sent to " + name);
-					});
-					g.fill(c.x + 32, y2 - 1, c.right(), y2, Gfx.SEP);
+					}, null);
+					c.fill(72, y + rowH - 0.6, Ctx.W - 72, 0.6, AppUi.SEP);
 				}
-				y = y2;
+				y += rowH;
 			}
 		}
+		c.unclip();
 	}
 
-	private static int section(GuiGraphicsExtractor g, AppContext c, String title, int y, int top, int bottom) {
-		AppUi.fillClip(g, c.x, y, c.right(), y + 16, top, bottom, Gfx.BG);
-		AppUi.textClip(g, title, c.x + 10, y + 5, top, bottom, Gfx.SEC);
-		return y + 16;
+	private static double section(Canvas c, String title, double y) {
+		c.fill(0, y, Ctx.W, 30, 0xFFF2F2F7);
+		c.text(title, 20, y + 9, 12.5f, Canvas.SEMIBOLD, AppUi.GRAY);
+		return y + 30;
+	}
+
+	private void card(Ctx x) {
+		Canvas c = x.c;
+		Contact ct = MessageStore.contact(card);
+		if (ct == null) {
+			card = null;
+			return;
+		}
+		c.fill(0, 0, Ctx.W, Ctx.H, 0xFFF2F2F7);
+		AppUi.backButton(x, "Contacts", AppUi.BLUE, () -> card = null);
+		c.head(ct.id, ct.name, Ctx.W / 2 - 60, 100, 120);
+		c.textC(ct.name, Ctx.W / 2, 236, 28, Canvas.SEMIBOLD, AppUi.TEXT);
+		c.textC(Gfx.online(ct.id) ? "Online now" : "Offline", Ctx.W / 2, 274, 15, Canvas.REGULAR, Gfx.online(ct.id) ? AppUi.GREEN : AppUi.GRAY);
+		String[][] actions = {{"g_message", "message"}, {"g_video", "video"}, {"g_phone", "call"}};
+		double bw = 104, gap = 10, bx = (Ctx.W - (bw * 3 + gap * 2)) / 2;
+		for (int i = 0; i < 3; i++) {
+			double ax = bx + i * (bw + gap);
+			boolean h = x.hover(ax, 312, bw, 64);
+			c.rrect(ax, 312, bw, 64, 14, h ? 0xFFE8E8ED : 0xFFFFFFFF);
+			c.iconC(actions[i][0], ax + bw / 2, 334, 24, AppUi.BLUE);
+			c.textC(actions[i][1], ax + bw / 2, 352, 12, Canvas.MEDIUM, AppUi.BLUE);
+			int idx = i;
+			x.hit(ax, 312, bw, 64, () -> {
+				if (idx == 0) MessagesApp.openThread(x.os, ct.id, ct.name);
+				else CallManager.start(ct.id, ct.name);
+			});
+		}
+		c.rrect(16, 400, Ctx.W - 32, 54, 12, 0xFFFFFFFF);
+		c.text("Remove Contact", 32, 418, 17, Canvas.REGULAR, AppUi.RED);
+		x.hit(16, 400, Ctx.W - 32, 54, () -> {
+			MessageStore.removeContact(ct.id);
+			card = null;
+		});
+	}
+
+	private void add(Ctx x) {
+		Canvas c = x.c;
+		c.fill(0, 0, Ctx.W, Ctx.H, 0xFFF2F2F7);
+		c.textC("New Contact", Ctx.W / 2, 62, 17, Canvas.SEMIBOLD, AppUi.TEXT);
+		c.text("Cancel", 18, 62, 17, Canvas.REGULAR, AppUi.BLUE);
+		x.hit(0, 52, 100, 40, () -> adding = false);
+		c.rrect(16, 120, Ctx.W - 32, 50, 12, 0xFFFFFFFF);
+		x.field("add-contact", 32, 120, Ctx.W - 64, 50, "Minecraft username", 17, AppUi.TEXT, this::addByName);
+		double y = 186;
+		for (String line : c.wrap("They need to be online and have Mars Phone. Their phone answers automatically and they show up in your contacts.", Ctx.W - 64, 14, Canvas.REGULAR)) {
+			c.text(line, 32, y, 14, Canvas.REGULAR, AppUi.GRAY);
+			y += 19;
+		}
+		AppUi.pill(x, Ctx.W / 2, y + 16, "Send Request", AppUi.BLUE, 0xFFFFFFFF, () -> addByName(x.os.fieldText()));
+	}
+
+	private void addByName(String name) {
+		if (name == null || name.isBlank()) return;
+		ClientPacketListener conn = Minecraft.getInstance().getConnection();
+		PlayerInfo found = null;
+		if (conn != null) for (PlayerInfo p : conn.getOnlinePlayers()) if (p.getProfile().name().equalsIgnoreCase(name.strip())) found = p;
+		if (found == null) {
+			Notifications.toast(name.strip() + " isn't online");
+			return;
+		}
+		if (Minecraft.getInstance().player != null && found.getProfile().id().equals(Minecraft.getInstance().player.getUUID())) {
+			Notifications.toast("That's you!");
+			return;
+		}
+		Transport.hello(found.getProfile().id(), found.getProfile().name());
+		Notifications.toast("Request sent to " + found.getProfile().name());
+		adding = false;
 	}
 }

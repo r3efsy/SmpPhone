@@ -1,59 +1,63 @@
 package dev.marsphone.camera;
 
-import com.mojang.blaze3d.platform.NativeImage;
+import com.google.gson.Gson;
+import com.google.gson.reflect.TypeToken;
 import dev.marsphone.MarsPhoneClient;
-import dev.marsphone.render.Textures;
+import dev.marsphone.config.MarsConfig;
 import net.minecraft.client.Minecraft;
-import net.minecraft.resources.Identifier;
 
-import java.io.InputStream;
+import javax.imageio.ImageIO;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.Stream;
 
 /**
- * The photo library: every PNG in screenshots/marsphone, newest first.
- * Thumbnails (max 192 px) are decoded on a background thread and uploaded lazily as they scroll into view.
- * The photo you open is loaded at its full resolution, one at a time.
+ * The photo library: PNGs in screenshots/marsphone (newest first), small thumbnails for grids and a
+ * screen-sized preview of the open photo, decoded on a background thread. Where and when each photo was
+ * taken (biome) is kept in config/marsphone/photos.json for the viewer header.
  */
 public final class PhotoStore {
-	private static final int THUMB = 192;
-	private static final int MAX_THUMBS = 150;
 	private static final ExecutorService LOADER = Executors.newSingleThreadExecutor(r -> {
 		Thread t = new Thread(r, "Mars Phone photo loader");
 		t.setDaemon(true);
 		return t;
 	});
+	private static final Gson GSON = new Gson();
+
+	public static final class Meta {
+		public String biome = "";
+		public int w, h;
+	}
 
 	public static final class Photo {
 		public final Path path;
 		public final long time;
-		public Identifier thumb;
-		public int thumbW, thumbH;
-		/** Size of the original file in pixels, known once the thumbnail is loaded. */
-		public int width, height;
-		boolean loading;
-		boolean failed;
+		public BufferedImage thumb, preview;
+		boolean thumbLoading, previewLoading;
 
 		Photo(Path path, long time) {
 			this.path = path;
 			this.time = time;
 		}
+
+		public Meta meta() {
+			return META.getOrDefault(path.getFileName().toString(), new Meta());
+		}
 	}
 
 	private static final List<Photo> PHOTOS = new ArrayList<>();
+	private static Map<String, Meta> META = new HashMap<>();
 	private static boolean scanned;
-
-	// the photo being viewed at full resolution
-	private static Photo fullOf;
-	private static Identifier fullTex;
-	private static int fullW, fullH;
-	private static boolean fullLoading;
 
 	private PhotoStore() {}
 
@@ -62,19 +66,30 @@ public final class PhotoStore {
 		return PHOTOS;
 	}
 
+	public static Photo latest() {
+		List<Photo> p = photos();
+		return p.isEmpty() ? null : p.get(0);
+	}
+
 	public static void rescan() {
 		scanned = true;
-		for (Photo p : PHOTOS) Textures.release(p.thumb);
 		PHOTOS.clear();
+		try {
+			Path m = MarsConfig.dir().resolve("photos.json");
+			if (Files.exists(m)) {
+				Map<String, Meta> loaded = GSON.fromJson(Files.readString(m), new TypeToken<Map<String, Meta>>() {}.getType());
+				if (loaded != null) META = loaded;
+			}
+		} catch (Exception ignored) {
+		}
 		Path dir = PhotoCapture.folder();
 		if (!Files.isDirectory(dir)) return;
 		try (Stream<Path> s = Files.list(dir)) {
-			s.filter(p -> p.getFileName().toString().toLowerCase().endsWith(".png")).forEach(p -> {
-				long t;
+			s.filter(p -> p.toString().toLowerCase().endsWith(".png")).forEach(p -> {
+				long t = 0;
 				try {
 					t = Files.getLastModifiedTime(p).toMillis();
-				} catch (Exception e) {
-					t = 0;
+				} catch (Exception ignored) {
 				}
 				PHOTOS.add(new Photo(p, t));
 			});
@@ -82,107 +97,113 @@ public final class PhotoStore {
 			MarsPhoneClient.LOG.warn("Couldn't list photos", e);
 		}
 		PHOTOS.sort(Comparator.comparingLong((Photo p) -> p.time).reversed());
-		while (PHOTOS.size() > MAX_THUMBS) PHOTOS.remove(PHOTOS.size() - 1);
+		while (PHOTOS.size() > 300) PHOTOS.remove(PHOTOS.size() - 1);
 	}
 
-	/** A new photo was just saved. */
-	public static void added(Path file) {
+	public static void added(Path file, String biome, int w, int h) {
 		if (!scanned) rescan();
-		else {
-			PHOTOS.add(0, new Photo(file, System.currentTimeMillis()));
-			while (PHOTOS.size() > MAX_THUMBS) {
-				Photo old = PHOTOS.remove(PHOTOS.size() - 1);
-				Textures.release(old.thumb);
-			}
+		else PHOTOS.add(0, new Photo(file, System.currentTimeMillis()));
+		Meta meta = new Meta();
+		meta.biome = biome;
+		meta.w = w;
+		meta.h = h;
+		META.put(file.getFileName().toString(), meta);
+		saveMeta();
+	}
+
+	private static void saveMeta() {
+		try {
+			Files.createDirectories(MarsConfig.dir());
+			Files.writeString(MarsConfig.dir().resolve("photos.json"), GSON.toJson(META));
+		} catch (Exception ignored) {
 		}
 	}
 
-	public static Photo latest() {
-		List<Photo> list = photos();
-		return list.isEmpty() ? null : list.get(0);
-	}
-
-	/** Returns the thumbnail texture, starting to load it if needed (null until ready). */
-	public static Identifier thumb(Photo p) {
-		if (p.thumb != null || p.loading || p.failed) return p.thumb;
-		p.loading = true;
-		LOADER.execute(() -> {
-			try (InputStream in = Files.newInputStream(p.path)) {
-				NativeImage full = NativeImage.read(in);
-				int w = full.getWidth(), h = full.getHeight();
-				NativeImage small = Textures.downscale(full, THUMB);
-				if (small != full) full.close();
-				Minecraft.getInstance().execute(() -> {
-					p.width = w;
-					p.height = h;
-					p.thumbW = small.getWidth();
-					p.thumbH = small.getHeight();
-					p.thumb = Textures.upload("thumb/" + p.path.getFileName(), small);
-					p.loading = false;
-				});
-			} catch (Throwable t) {
-				p.failed = true;
-				p.loading = false;
-			}
-		});
-		return null;
-	}
-
-	/** Full resolution texture of the photo, loading it if needed (null until ready). */
-	public static Identifier full(Photo p) {
-		if (p == fullOf) return fullTex;
-		closeFull();
-		fullOf = p;
-		fullLoading = true;
-		LOADER.execute(() -> {
-			try (InputStream in = Files.newInputStream(p.path)) {
-				NativeImage img = NativeImage.read(in);
-				Minecraft.getInstance().execute(() -> {
-					if (fullOf != p) {
-						img.close();
-						return;
-					}
-					fullW = img.getWidth();
-					fullH = img.getHeight();
-					p.width = fullW;
-					p.height = fullH;
-					fullTex = Textures.upload("photo/" + p.path.getFileName(), img);
-					fullLoading = false;
-				});
-			} catch (Throwable t) {
-				Minecraft.getInstance().execute(() -> fullLoading = false);
-			}
-		});
-		return null;
-	}
-
-	public static int fullW() {
-		return fullW;
-	}
-
-	public static int fullH() {
-		return fullH;
-	}
-
-	public static boolean fullLoading() {
-		return fullLoading;
-	}
-
-	public static void closeFull() {
-		Textures.release(fullTex);
-		fullTex = null;
-		fullOf = null;
-		fullLoading = false;
-	}
-
 	public static void delete(Photo p) {
-		if (p == fullOf) closeFull();
 		try {
 			Files.deleteIfExists(p.path);
 		} catch (Exception e) {
 			MarsPhoneClient.LOG.warn("Couldn't delete {}", p.path, e);
 		}
-		Textures.release(p.thumb);
 		PHOTOS.remove(p);
+		META.remove(p.path.getFileName().toString());
+		saveMeta();
+	}
+
+	/** Small square-ish thumbnail (max 220 px), loading in the background. */
+	public static BufferedImage thumb(Photo p) {
+		if (p.thumb == null && !p.thumbLoading) {
+			p.thumbLoading = true;
+			LOADER.execute(() -> {
+				BufferedImage t = load(p.path, 220);
+				Minecraft.getInstance().execute(() -> p.thumb = t);
+			});
+		}
+		return p.thumb;
+	}
+
+	/** Screen-sized version (max 900 px) for the viewer. */
+	public static BufferedImage preview(Photo p) {
+		if (p.preview == null && !p.previewLoading) {
+			p.previewLoading = true;
+			LOADER.execute(() -> {
+				BufferedImage t = load(p.path, 900);
+				Minecraft.getInstance().execute(() -> p.preview = t);
+			});
+		}
+		return p.preview != null ? p.preview : p.thumb;
+	}
+
+	public static void dropPreviews() {
+		for (Photo p : PHOTOS) {
+			p.preview = null;
+			p.previewLoading = false;
+		}
+	}
+
+	public static BufferedImage load(Path path, int max) {
+		try {
+			BufferedImage raw = ImageIO.read(path.toFile());
+			if (raw == null) return null;
+			return scale(raw, max);
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	public static BufferedImage scale(BufferedImage raw, int max) {
+		float s = Math.min(1f, (float) max / Math.max(raw.getWidth(), raw.getHeight()));
+		int w = Math.max(1, Math.round(raw.getWidth() * s)), h = Math.max(1, Math.round(raw.getHeight() * s));
+		BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g = out.createGraphics();
+		g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+		g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+		g.drawImage(raw, 0, 0, w, h, null);
+		g.dispose();
+		return out;
+	}
+
+	/** "Plains", "Dark Forest", ... where the player is now. */
+	public static String currentBiome() {
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.level == null || mc.player == null) return "";
+		try {
+			String id = mc.level.getBiome(mc.player.blockPosition()).getRegisteredName();
+			return pretty(id);
+		} catch (Throwable t) {
+			return "";
+		}
+	}
+
+	public static String pretty(String id) {
+		if (id == null) return "";
+		String s = id.contains(":") ? id.substring(id.indexOf(':') + 1) : id;
+		StringBuilder out = new StringBuilder();
+		for (String part : s.split("[_/]")) {
+			if (part.isEmpty()) continue;
+			if (!out.isEmpty()) out.append(' ');
+			out.append(Character.toUpperCase(part.charAt(0))).append(part.substring(1));
+		}
+		return out.toString();
 	}
 }

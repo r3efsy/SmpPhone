@@ -3,25 +3,21 @@ package dev.marsphone.apps;
 import dev.marsphone.camera.PhotoCapture;
 import dev.marsphone.config.MarsConfig;
 import dev.marsphone.msg.MessageStore;
-import dev.marsphone.ui.AppContext;
-import dev.marsphone.ui.Gfx;
-import dev.marsphone.ui.InputSpec;
+import dev.marsphone.ui.Canvas;
+import dev.marsphone.ui.Ctx;
 import dev.marsphone.ui.Notifications;
 import dev.marsphone.ui.PhoneOS;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.util.Mth;
+import net.minecraft.client.Minecraft;
 
-/** Settings: photo framing, banners, GIF search keys, GIF safety, message pacing, clearing chats. */
+/** Settings: your profile (skin head), notifications, messaging, GIF search keys and safety, about. */
 public final class SettingsApp implements PhoneApp {
-	private String editingKey; // "klipy" or "giphy" while typing a key
-	private long clearArmedAt;
-	private double scroll;
-	private int maxScroll;
+	private String editingKey;
+	private long clearArmed;
+	private double scroll, maxScroll;
 
 	@Override public String id() { return "settings"; }
 	@Override public String name() { return "Settings"; }
-	@Override public int color() { return 0xFF8E8E93; }
-	@Override public String icon() { return "settings"; }
+	@Override public String icon() { return "app_settings"; }
 
 	@Override
 	public boolean back(PhoneOS os) {
@@ -34,92 +30,121 @@ public final class SettingsApp implements PhoneApp {
 
 	@Override
 	public void scroll(double amount) {
-		scroll = Mth.clamp(scroll - amount * 16, 0, maxScroll);
+		scroll = AppUi.clamp(scroll - amount * 46, 0, maxScroll);
 	}
 
 	@Override
-	public void render(AppContext c) {
+	public void render(Ctx x) {
 		if (editingKey != null) {
-			renderKeyEditor(c);
+			keyEditor(x);
 			return;
 		}
-		GuiGraphicsExtractor g = c.g;
+		Canvas c = x.c;
 		MarsConfig cfg = MarsConfig.get();
-		int top = AppUi.bigTitle(c, "Settings", null, null);
-		int bottom = c.bottom();
-		int y = top + 4 - (int) scroll;
-		int start = y;
+		Minecraft mc = Minecraft.getInstance();
+		c.fill(0, 0, Ctx.W, Ctx.H, AppUi.BG);
+		double top = 54, bottom = Ctx.H;
+		c.clipRect(0, top, Ctx.W, bottom - top);
+		double y = 92 - scroll, start = y;
+		c.text("Settings", 20, y, 33, Canvas.BOLD, AppUi.TEXT);
+		y += 58;
 
-		y = group(c, "CAMERA", y, top, bottom);
-		String crop = switch (cfg.photoCrop) {
-			case "portrait" -> "Portrait 3:4";
-			case "square" -> "Square";
-			default -> "Full window";
-		};
-		y = row(c, "Photo framing", crop, Gfx.ORANGE, y, top, bottom, CameraApp::cycleCrop);
+		// profile card
+		c.rrect(16, y, Ctx.W - 32, 82, 12, AppUi.CARD);
+		if (mc.player != null) {
+			c.head(mc.player.getUUID(), mc.player.getName().getString(), 30, y + 13, 56);
+			c.text(mc.player.getName().getString(), 100, y + 20, 20, Canvas.SEMIBOLD, AppUi.TEXT);
+			c.text("Mars Phone ID, Camera & Messages", 100, y + 46, 13, Canvas.REGULAR, AppUi.GRAY);
+		}
+		y += 104;
 
-		y = group(c, "MESSAGES", y, top, bottom);
-		y = row(c, "Banners", cfg.banners ? "On" : "Off", Gfx.RED, y, top, bottom, () -> {
+		y = group(c, "NOTIFICATIONS", y);
+		y = row(x, y, "app_messages", "Banners", null, cfg.banners, true, () -> {
 			cfg.banners = !cfg.banners;
 			MarsConfig.save();
 		});
-		y = row(c, "Send pacing", String.format("%.1fs", cfg.sendIntervalMs / 1000f), Gfx.BLUE, y, top, bottom, () -> {
+		y += 22;
+		y = group(c, "MESSAGES", y);
+		y = row(x, y, "app_facetime", "Send pacing", String.format("%.1f s", cfg.sendIntervalMs / 1000f), false, false, () -> {
 			int[] steps = {800, 1100, 1500, 2000};
 			int next = steps[0];
 			for (int i = 0; i < steps.length; i++) if (steps[i] == cfg.sendIntervalMs) next = steps[(i + 1) % steps.length];
 			cfg.sendIntervalMs = next;
 			MarsConfig.save();
 		});
-		boolean armed = System.currentTimeMillis() - clearArmedAt < 3000;
-		y = row(c, armed ? "Tap again to clear" : "Clear all chats", "", Gfx.RED, y, top, bottom, () -> {
-			if (System.currentTimeMillis() - clearArmedAt < 3000) {
+		boolean armed = System.currentTimeMillis() - clearArmed < 3000;
+		y = row(x, y, null, armed ? "Tap again to clear all chats" : "Clear All Chats", null, false, false, () -> {
+			if (System.currentTimeMillis() - clearArmed < 3000) {
 				MessageStore.clearAll();
-				clearArmedAt = 0;
+				clearArmed = 0;
 				Notifications.toast("Chats cleared");
-			} else {
-				clearArmedAt = System.currentTimeMillis();
-			}
+			} else clearArmed = System.currentTimeMillis();
 		});
-
-		y = group(c, "GIFS", y, top, bottom);
-		y = row(c, "KLIPY key", cfg.klipyKey.isBlank() ? "Not set" : "Set", Gfx.PURPLE, y, top, bottom, () -> editKey(c, "klipy"));
-		y = row(c, "GIPHY key", cfg.giphyKey.isBlank() ? "Not set" : "Set", 0xFF5856D6, y, top, bottom, () -> editKey(c, "giphy"));
-		y = row(c, "GIFs from any site", cfg.anyGifHost ? "On" : "Off", Gfx.GREEN, y, top, bottom, () -> {
+		y += 22;
+		y = group(c, "GIFS", y);
+		y = row(x, y, null, "KLIPY key", cfg.klipyKey.isBlank() ? "Not Set" : "Set", false, false, () -> edit(x, "klipy"));
+		y = row(x, y, null, "GIPHY key", cfg.giphyKey.isBlank() ? "Not Set" : "Set", false, false, () -> edit(x, "giphy"));
+		y = row(x, y, null, "GIFs from any site", null, cfg.anyGifHost, true, () -> {
 			cfg.anyGifHost = !cfg.anyGifHost;
 			MarsConfig.save();
 		});
-
-		y = group(c, "ABOUT", y, top, bottom);
-		y = note(c, "Mars Phone 1.0 · client-side only", y, top, bottom);
-		y = note(c, "Photos: screenshots/" + PhotoCapture.folder().getFileName(), y, top, bottom);
-		y = note(c, "Keys: K focus/hand, Esc corner", y, top, bottom);
-		maxScroll = Math.max(0, (y + (int) scroll) - start - (bottom - top) + 6);
+		y += 22;
+		y = group(c, "ABOUT", y);
+		y = row(x, y, null, "Version", "Mars Phone 1.1", false, false, null);
+		y = row(x, y, null, "Photos", "screenshots/" + PhotoCapture.folder().getFileName(), false, false, null);
+		y = row(x, y, null, "Controls", "K focus · Esc corner", false, false, null);
+		c.unclip();
+		maxScroll = Math.max(0, (y + scroll) - start - (bottom - top) + 80);
 	}
 
-	private void editKey(AppContext c, String which) {
+	private void edit(Ctx x, String which) {
 		editingKey = which;
 		MarsConfig cfg = MarsConfig.get();
-		c.os.setInputText("klipy".equals(which) ? cfg.klipyKey : cfg.giphyKey);
+		x.os.setField("key:" + which, "klipy".equals(which) ? cfg.klipyKey : cfg.giphyKey);
 	}
 
-	private void renderKeyEditor(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
-		boolean klipy = "klipy".equals(editingKey);
-		int top = AppUi.header(c, klipy ? "KLIPY key" : "GIPHY key", () -> editingKey = null, null, null);
-		int fy = top + 10;
-		Gfx.rrect(g, c.x + 8, fy, c.right() - 8, fy + 18, 7, Gfx.CARD);
-		c.input(new InputSpec("key:" + editingKey, c.x + 14, fy + 5, c.w - 28, "Paste API key", 200, Gfx.TEXT, this::saveKey));
-		int y = fy + 26;
-		String help = klipy ? "Free key: klipy.com/developers. Paste it here and press Enter. Leave empty to turn off."
-			: "Key from developers.giphy.com. Paste it here and press Enter. Leave empty to turn off.";
-		for (String line : Gfx.wrap(help, c.w - 20)) {
-			Gfx.center(g, line, c.cx(), y, Gfx.SEC);
-			y += 10;
+	private static double group(Canvas c, String title, double y) {
+		c.text(title, 32, y, 12.5f, Canvas.REGULAR, AppUi.GRAY);
+		return y + 22;
+	}
+
+	private static double row(Ctx x, double y, String icon, String label, String value, boolean on, boolean toggle, Runnable action) {
+		Canvas c = x.c;
+		double h = 48;
+		boolean hover = action != null && x.hover(16, y, Ctx.W - 32, h);
+		c.rrect(16, y, Ctx.W - 32, h, 12, hover ? 0xFFE9E9EE : AppUi.CARD);
+		double tx = 32;
+		if (icon != null) {
+			c.icon(icon, 30, y + 10, 28, 0);
+			tx = 70;
 		}
-		AppUi.button(c, c.x + 24, y + 8, c.right() - 24, y + 24, "Save", Gfx.BLUE, Gfx.WHITE, () -> saveKey(c.os.inputText()));
+		c.text(label, tx, y + 14, 16.5f, Canvas.REGULAR, label.startsWith("Tap again") || label.startsWith("Clear") ? AppUi.RED : AppUi.TEXT);
+		if (toggle) AppUi.toggle(c, Ctx.W - 84, y + 8.5, on);
+		else if (value != null) c.textR(value, Ctx.W - (action != null ? 46 : 32), y + 15, 15.5f, Canvas.REGULAR, AppUi.GRAY);
+		if (action != null && !toggle) c.iconC("g_chevron", Ctx.W - 34, y + h / 2, 12, 0xFFC4C4C6);
+		if (action != null) x.hit(16, y, Ctx.W - 32, h, action);
+		return y + h + 1;
 	}
 
-	private void saveKey(String value) {
+	private void keyEditor(Ctx x) {
+		Canvas c = x.c;
+		boolean klipy = "klipy".equals(editingKey);
+		c.fill(0, 0, Ctx.W, Ctx.H, AppUi.BG);
+		AppUi.backButton(x, "Settings", AppUi.BLUE, () -> editingKey = null);
+		c.text(klipy ? "KLIPY key" : "GIPHY key", 20, 100, 28, Canvas.BOLD, AppUi.TEXT);
+		c.rrect(16, 150, Ctx.W - 32, 50, 12, AppUi.CARD);
+		x.field("key:" + editingKey, 32, 150, Ctx.W - 64, 50, "Paste API key", 16, AppUi.TEXT, this::save);
+		double y = 216;
+		String help = klipy ? "Free key from klipy.com/developers. Paste it (Ctrl+V) and press Enter. Leave empty to turn it off."
+			: "Key from developers.giphy.com. Paste it (Ctrl+V) and press Enter. Leave empty to turn it off.";
+		for (String line : c.wrap(help, Ctx.W - 64, 14, Canvas.REGULAR)) {
+			c.text(line, 32, y, 14, Canvas.REGULAR, AppUi.GRAY);
+			y += 19;
+		}
+		AppUi.pill(x, Ctx.W / 2, y + 16, "Save", AppUi.BLUE, 0xFFFFFFFF, () -> save(x.os.fieldText()));
+	}
+
+	private void save(String value) {
 		MarsConfig cfg = MarsConfig.get();
 		String v = value == null ? "" : value.strip();
 		if ("klipy".equals(editingKey)) cfg.klipyKey = v;
@@ -127,30 +152,5 @@ public final class SettingsApp implements PhoneApp {
 		MarsConfig.save();
 		Notifications.toast(v.isEmpty() ? "Key removed" : "Key saved");
 		editingKey = null;
-	}
-
-	private static int group(AppContext c, String title, int y, int top, int bottom) {
-		AppUi.textClip(c.g, title, c.x + 12, y + 6, top, bottom, Gfx.SEC);
-		return y + 17;
-	}
-
-	private static int row(AppContext c, String label, String value, int iconColor, int y, int top, int bottom, Runnable action) {
-		GuiGraphicsExtractor g = c.g;
-		int y2 = y + 20;
-		if (y >= top && y2 <= bottom) {
-			boolean hover = c.hover(c.x + 6, y, c.right() - 6, y2);
-			g.fill(c.x + 6, y, c.right() - 6, y2, hover ? 0xFFEDEDF0 : Gfx.CARD);
-			Gfx.rrect(g, c.x + 10, y + 4, c.x + 22, y + 16, 3, iconColor);
-			Gfx.text(g, Gfx.trim(label, c.w - 80), c.x + 27, y + 6, Gfx.TEXT);
-			if (!value.isEmpty()) Gfx.text(g, value, c.right() - 12 - Gfx.width(value), y + 6, Gfx.SEC);
-			g.fill(c.x + 27, y2 - 1, c.right() - 6, y2, Gfx.SEP);
-			c.hit(c.x + 6, y, c.right() - 6, y2, action);
-		}
-		return y2;
-	}
-
-	private static int note(AppContext c, String text, int y, int top, int bottom) {
-		AppUi.textClip(c.g, Gfx.trim(text, c.w - 24), c.x + 12, y + 2, top, bottom, Gfx.SEC);
-		return y + 12;
 	}
 }

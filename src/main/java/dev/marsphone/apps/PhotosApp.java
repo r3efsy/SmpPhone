@@ -1,35 +1,35 @@
 package dev.marsphone.apps;
 
-import dev.marsphone.camera.PhotoCapture;
 import dev.marsphone.camera.PhotoStore;
 import dev.marsphone.camera.PhotoStore.Photo;
-import dev.marsphone.ui.AppContext;
-import dev.marsphone.ui.Gfx;
+import dev.marsphone.msg.MessageStore;
+import dev.marsphone.msg.MessageStore.Contact;
+import dev.marsphone.msg.Transport;
+import dev.marsphone.ui.Canvas;
+import dev.marsphone.ui.Ctx;
+import dev.marsphone.ui.Notifications;
 import dev.marsphone.ui.PhoneOS;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.resources.Identifier;
-import net.minecraft.util.Mth;
 
+import java.awt.image.BufferedImage;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Photos (gallery): a grid of thumbnails, a full-resolution viewer, and a fullscreen view that fills
- * the game window so you can check the real quality. Delete asks for a second tap.
+ * Photos: library grid, viewer (date, time and biome where it was taken), Send to… (shares the photo
+ * with a Mars Phone contact in Messages) and delete.
  */
 public final class PhotosApp implements PhoneApp {
-	private enum Mode { GRID, VIEW, FULL }
-
 	private static PhotosApp instance;
-	private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("MMM d, HH:mm").withZone(ZoneId.systemDefault());
+	private static final DateTimeFormatter DAY = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.US).withZone(ZoneId.systemDefault());
 
-	private Mode mode = Mode.GRID;
 	private Photo open;
-	private double scroll;
-	private int maxScroll;
-	private long deleteArmedAt;
+	private boolean share;
+	private long deleteArmed;
+	private double scroll, maxScroll;
 
 	public PhotosApp() {
 		instance = this;
@@ -37,160 +37,139 @@ public final class PhotosApp implements PhoneApp {
 
 	@Override public String id() { return "photos"; }
 	@Override public String name() { return "Photos"; }
-	@Override public int color() { return 0xFFFFFFFF; }
-	@Override public String icon() { return "photos"; }
-	@Override public boolean lightBackground() { return mode == Mode.GRID; }
-	@Override public int background() { return mode == Mode.GRID ? Gfx.CARD : Gfx.BLACK; }
-	@Override public boolean fullscreen() { return mode == Mode.FULL; }
+	@Override public String icon() { return "app_photos"; }
 
 	@Override
-	public void drawIcon(GuiGraphicsExtractor g, int x, int y, int size) {
-		Gfx.rrect(g, x, y, x + size, y + size, Math.max(3, size / 4), Gfx.WHITE);
-		int[] petals = {0xFFFF9500, 0xFFFFCC00, 0xFF34C759, 0xFF5AC8FA, 0xFF007AFF, 0xFFAF52DE, 0xFFFF2D55, 0xFFFF3B30};
-		int cx = x + size / 2, cy = y + size / 2, r = Math.max(2, size / 7);
-		for (int i = 0; i < petals.length; i++) {
-			double a = Math.PI * 2 * i / petals.length;
-			Gfx.circle(g, cx + (int) Math.round(Math.cos(a) * r * 1.3), cy + (int) Math.round(Math.sin(a) * r * 1.3), r, petals[i]);
-		}
+	public boolean darkStatusText() {
+		return open == null;
 	}
 
-	@Override
-	public String modelState() {
-		return "photos";
-	}
-
-	/** Opens the newest photo (from the camera's thumbnail). */
-	public static void openLatest(PhoneOS os) {
-		Photo p = PhotoStore.latest();
+	public static void openPhoto(PhoneOS os, Photo p) {
 		os.open(instance);
-		if (p != null) {
-			instance.open = p;
-			instance.mode = Mode.VIEW;
-		}
+		instance.open = p;
+		instance.share = false;
 	}
 
 	@Override
 	public void onClose(PhoneOS os) {
-		PhotoStore.closeFull();
-		mode = Mode.GRID;
-		open = null;
+		PhotoStore.dropPreviews();
 	}
 
 	@Override
 	public boolean back(PhoneOS os) {
-		switch (mode) {
-			case FULL -> mode = Mode.VIEW;
-			case VIEW -> {
-				mode = Mode.GRID;
-				open = null;
-				PhotoStore.closeFull();
-			}
-			default -> {
-				return false;
-			}
+		if (share) {
+			share = false;
+			return true;
 		}
-		return true;
+		if (open != null) {
+			open = null;
+			return true;
+		}
+		return false;
 	}
 
 	@Override
 	public void scroll(double amount) {
-		scroll = Mth.clamp(scroll - amount * 18, 0, maxScroll);
+		scroll = AppUi.clamp(scroll - amount * 46, 0, maxScroll);
 	}
 
 	@Override
-	public void render(AppContext c) {
-		if (mode != Mode.GRID && open != null) renderViewer(c);
-		else renderGrid(c);
+	public void render(Ctx x) {
+		if (open != null) viewer(x);
+		else library(x);
 	}
 
-	private void renderGrid(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
+	private void library(Ctx x) {
+		Canvas c = x.c;
+		c.fill(0, 0, Ctx.W, Ctx.H, 0xFFFFFFFF);
 		List<Photo> photos = PhotoStore.photos();
-		int top = AppUi.bigTitle(c, "Photos", null, null);
-		Gfx.text(g, photos.size() + (photos.size() == 1 ? " photo" : " photos"), c.x + 10, top - 2, Gfx.SEC);
-		top += 10;
-		int bottom = c.bottom();
+		AppUi.largeTitle(x, "Library", 92);
+		c.text(photos.size() + (photos.size() == 1 ? " Photo" : " Photos"), 20, 134, 14, Canvas.REGULAR, AppUi.GRAY);
+		double top = 160, bottom = Ctx.H;
 		if (photos.isEmpty()) {
-			Gfx.center(g, "No photos yet", c.cx(), top + 30, Gfx.SEC);
-			AppUi.button(c, c.x + 24, top + 44, c.right() - 24, top + 60, "Open Camera", Gfx.BLUE, Gfx.WHITE,
-				() -> c.os.open("camera"));
+			c.textC("No Photos", Ctx.W / 2, 330, 20, Canvas.SEMIBOLD, 0xFF3C3C43);
+			AppUi.pill(x, Ctx.W / 2, 364, "Open Camera", AppUi.BLUE, 0xFFFFFFFF, () -> x.os.open("camera"));
 			return;
 		}
-		int cols = 3, gap = 1;
-		int cell = (c.w - gap * (cols - 1)) / cols;
-		int rows = (photos.size() + cols - 1) / cols;
-		maxScroll = Math.max(0, rows * (cell + gap) - (bottom - top));
+		double gap = 2, cell = (Ctx.W - gap * 2) / 3;
+		maxScroll = Math.max(0, ((photos.size() + 2) / 3) * (cell + gap) - (bottom - top) + 40);
+		c.clipRect(0, top, Ctx.W, bottom - top);
 		for (int i = 0; i < photos.size(); i++) {
 			Photo p = photos.get(i);
-			int x1 = c.x + (i % cols) * (cell + gap);
-			int y1 = top + (i / cols) * (cell + gap) - (int) scroll;
-			if (y1 + cell <= top || y1 >= bottom) continue;
-			Identifier tex = PhotoStore.thumb(p);
-			if (tex != null) Gfx.imageCover(g, tex, p.thumbW, p.thumbH, x1, y1, x1 + cell, y1 + cell, top, bottom);
-			else AppUi.loading(g, x1, y1, x1 + cell, y1 + cell, top, bottom);
-			c.hitClipped(x1, y1, x1 + cell, y1 + cell, top, bottom, () -> {
-				open = p;
-				mode = Mode.VIEW;
-			}, null);
+			double px = (i % 3) * (cell + gap), py = top + (i / 3) * (cell + gap) - scroll;
+			if (py + cell < top || py > bottom) continue;
+			BufferedImage t = PhotoStore.thumb(p);
+			if (t != null) c.cover(t, px, py, cell, cell, 0);
+			else c.fill(px, py, cell, cell, 0xFFE5E5EA);
+			x.hitIn(px, py, cell, cell, top, bottom, () -> open = p, null);
 		}
+		c.unclip();
 	}
 
-	private void renderViewer(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
-		int top = c.y + 18, bottom = c.bottom() - 26;
-		// top bar
-		Gfx.icon(g, "back", c.x + 10, c.y + 8, 1, Gfx.WHITE);
-		c.hit(c.x, c.y, c.x + 28, c.y + 18, () -> back(c.os));
-		Gfx.center(g, DATE.format(Instant.ofEpochMilli(open.time)), c.cx(), c.y + 4, Gfx.WHITE);
+	private void viewer(Ctx x) {
+		Canvas c = x.c;
+		c.fill(0, 0, Ctx.W, Ctx.H, 0xFF000000);
+		BufferedImage img = PhotoStore.preview(open);
+		if (img != null) c.fit(img, 0, 120, Ctx.W, Ctx.H - 230, 0);
+		else c.textC("Loading…", Ctx.W / 2, Ctx.H / 2, 15, Canvas.MEDIUM, 0x99FFFFFF);
 
-		Identifier full = c.interactive ? PhotoStore.full(open) : null;
-		if (full != null) {
-			Gfx.imageFit(g, full, PhotoStore.fullW(), PhotoStore.fullH(), c.x, top, c.right(), bottom, top, bottom);
-		} else {
-			Identifier thumb = PhotoStore.thumb(open);
-			if (thumb != null) Gfx.imageFit(g, thumb, open.thumbW, open.thumbH, c.x, top, c.right(), bottom, top, bottom);
-			if (c.interactive) Gfx.center(g, "Loading full resolution…", c.cx(), bottom - 12, 0xFFAAAAAA);
-		}
+		AppUi.backButton(x, null, 0xFFFFFFFF, () -> open = null);
+		PhotoStore.Meta meta = open.meta();
+		c.textC(DAY.format(Instant.ofEpochMilli(open.time)), Ctx.W / 2, 60, 16, Canvas.BOLD, 0xFFFFFFFF);
+		String sub = AppUi.time(open.time) + (meta.biome.isEmpty() ? "" : " · " + meta.biome);
+		c.textC(sub, Ctx.W / 2, 82, 12, Canvas.MEDIUM, 0xB3FFFFFF);
 
-		// bottom toolbar: size, fullscreen, delete
-		int by = c.bottom() - 22;
-		String size = open.width > 0 ? open.width + "×" + open.height : "";
-		Gfx.text(g, size, c.x + 8, by + 7, 0xFFAAAAAA);
-		int fx = c.cx() + 10;
-		boolean fh = c.hover(fx - 9, by, fx + 9, by + 20);
-		Gfx.icon(g, "expand", fx, by + 10, 1, fh ? Gfx.WHITE : 0xFFDDDDDD);
-		c.hit(fx - 9, by, fx + 9, by + 20, () -> mode = Mode.FULL);
-		int tx = c.right() - 14;
-		boolean armed = System.currentTimeMillis() - deleteArmedAt < 3000;
-		Gfx.icon(g, "trash", tx, by + 10, 1, armed ? Gfx.RED : 0xFFDDDDDD);
-		if (armed) Gfx.text(g, "Tap again", tx - 10 - Gfx.width("Tap again"), by + 7, Gfx.RED);
-		c.hit(tx - 9, by, tx + 9, by + 20, () -> {
-			if (System.currentTimeMillis() - deleteArmedAt < 3000) {
+		double by = Ctx.H - 70;
+		AppUi.iconButton(x, "g_share", 44, by, 26, AppUi.BLUE, () -> share = true);
+		String size = meta.w > 0 ? meta.w + " × " + meta.h : "";
+		c.textC(size, Ctx.W / 2, by - 8, 13, Canvas.MEDIUM, 0x99FFFFFF);
+		boolean armed = System.currentTimeMillis() - deleteArmed < 3000;
+		if (armed) c.textR("Tap again to delete", Ctx.W - 70, by - 8, 13, Canvas.MEDIUM, AppUi.RED);
+		AppUi.iconButton(x, "g_trash", Ctx.W - 44, by, 26, armed ? AppUi.RED : AppUi.BLUE, () -> {
+			if (System.currentTimeMillis() - deleteArmed < 3000) {
 				PhotoStore.delete(open);
-				deleteArmedAt = 0;
-				mode = Mode.GRID;
 				open = null;
+				deleteArmed = 0;
 			} else {
-				deleteArmedAt = System.currentTimeMillis();
+				deleteArmed = System.currentTimeMillis();
 			}
 		});
+		if (share) sendTo(x);
 	}
 
-	/** The photo across the whole game window, at full resolution. Click anywhere to go back. */
-	@Override
-	public void renderFullscreen(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
-		g.fill(0, 0, c.w, c.h, 0xF5000000);
-		if (open == null) {
-			mode = Mode.GRID;
+	/** "Send to…" sheet: your Mars Phone contacts. */
+	private void sendTo(Ctx x) {
+		Canvas c = x.c;
+		c.fill(0, 0, Ctx.W, Ctx.H, 0x55000000);
+		x.hit(0, 0, Ctx.W, Ctx.H, () -> share = false);
+		List<Contact> list = new ArrayList<>();
+		for (Contact ct : MessageStore.contacts()) if (ct.hasMod) list.add(ct);
+		double rowH = 52, listH = Math.max(1, list.size()) * rowH;
+		double h = 78 + listH + 40, y0 = Ctx.H - h;
+		c.rrect(8, y0, Ctx.W - 16, h + 30, 26, 0xFFF2F2F7);
+		x.hit(8, y0, Ctx.W - 16, h, () -> {});
+		c.rrect(Ctx.W / 2 - 18, y0 + 8, 36, 5, 2.5, 0xFFC7C7CC);
+		c.text("Send to…", 26, y0 + 28, 17, Canvas.BOLD, AppUi.TEXT);
+		double ly = y0 + 64;
+		c.rrect(22, ly, Ctx.W - 44, listH, 14, 0xFFFFFFFF);
+		if (list.isEmpty()) {
+			c.text("No Mars Phone contacts yet", 40, ly + 16, 15, Canvas.REGULAR, AppUi.GRAY);
 			return;
 		}
-		Identifier full = PhotoStore.full(open);
-		if (full != null) Gfx.imageFit(g, full, PhotoStore.fullW(), PhotoStore.fullH(), 0, 0, c.w, c.h, 0, c.h);
-		else Gfx.center(g, "Loading…", c.w / 2, c.h / 2, Gfx.WHITE);
-		String hint = "Click to go back · " + (open.width > 0 ? open.width + "×" + open.height : "")
-			+ " · " + PhotoCapture.folder().getFileName() + "/" + open.path.getFileName();
-		Gfx.center(g, hint, c.w / 2, c.h - 12, 0xAAFFFFFF);
-		c.hit(0, 0, c.w, c.h, () -> mode = Mode.VIEW);
+		for (int i = 0; i < list.size(); i++) {
+			Contact ct = list.get(i);
+			double ry = ly + i * rowH;
+			if (x.hover(22, ry, Ctx.W - 44, rowH)) c.fill(22, ry, Ctx.W - 44, rowH, 0x0F000000);
+			c.rrect(36, ry + 12, 28, 28, 7, AppUi.BLUE);
+			c.iconC("g_person", 50, ry + 26, 18, 0xFFFFFFFF);
+			c.text(ct.name, 78, ry + 16, 16, Canvas.REGULAR, AppUi.TEXT);
+			if (i < list.size() - 1) c.fill(78, ry + rowH - 0.6, Ctx.W - 100, 0.6, AppUi.SEP);
+			x.hit(22, ry, Ctx.W - 44, rowH, () -> {
+				BufferedImage img = PhotoStore.preview(open);
+				if (img == null) return;
+				if (Transport.sendPhoto(ct.id, ct.name, img) != null) Notifications.toast("Sending to " + ct.name + "…");
+				share = false;
+			});
+		}
 	}
 }

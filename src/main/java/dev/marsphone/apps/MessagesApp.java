@@ -1,43 +1,50 @@
 package dev.marsphone.apps;
 
+import dev.marsphone.camera.PhotoStore;
 import dev.marsphone.gif.GifCache;
 import dev.marsphone.gif.GifSearch;
+import dev.marsphone.msg.CallManager;
 import dev.marsphone.msg.MessageStore;
 import dev.marsphone.msg.MessageStore.Contact;
 import dev.marsphone.msg.MessageStore.Convo;
 import dev.marsphone.msg.MessageStore.Msg;
 import dev.marsphone.msg.Transport;
-import dev.marsphone.ui.AppContext;
+import dev.marsphone.ui.Canvas;
+import dev.marsphone.ui.Ctx;
 import dev.marsphone.ui.Gfx;
-import dev.marsphone.ui.InputSpec;
 import dev.marsphone.ui.Notifications;
 import dev.marsphone.ui.PhoneOS;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.util.Mth;
 
+import java.awt.image.BufferedImage;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 /**
- * Messages: conversation list, threads with bubbles, editing and deleting your own messages
- * (click or right-click your bubble), and a GIF picker (search with KLIPY/GIPHY or paste a GIF link).
+ * iMessage-style Messages: conversation list, threads with blue/gray bubbles, GIFs and photos,
+ * "Delivered" / "Read 6:29 PM" receipts, edit and undo send (click or right-click your bubble),
+ * a GIF picker (KLIPY/GIPHY search or paste a link) and a photo picker. Video icon starts FaceTime.
  */
 public final class MessagesApp implements PhoneApp {
-	private enum Mode { LIST, NEW, THREAD, GIFS }
+	private enum Mode { LIST, NEW, THREAD }
+
+	private enum Sheet { NONE, PLUS, GIFS, PHOTOS, ACTIONS, VIEW }
 
 	private static MessagesApp instance;
+	private static final Map<String, BufferedImage> PHOTO_CACHE = new HashMap<>();
 
 	private Mode mode = Mode.LIST;
+	private Sheet sheet = Sheet.NONE;
 	private UUID peer;
 	private String peerName;
-	private double scroll;
-	private int maxScroll;
-	private String menuFor;   // id of my message whose action sheet is open
-	private String editing;   // id of my message being edited
+	private double scroll, maxScroll;
+	private String actionFor, editing, viewing;
 	private List<GifSearch.Result> gifs = new ArrayList<>();
 	private String gifStatus = "";
-	private PhoneOS lastOs;
+	private PhoneOS os;
 
 	public MessagesApp() {
 		instance = this;
@@ -45,419 +52,500 @@ public final class MessagesApp implements PhoneApp {
 
 	@Override public String id() { return "messages"; }
 	@Override public String name() { return "Messages"; }
-	@Override public int color() { return Gfx.GREEN; }
-	@Override public String icon() { return "messages"; }
+	@Override public String icon() { return "app_messages"; }
 	@Override public int badge() { return MessageStore.totalUnread(); }
-	@Override public int background() { return mode == Mode.LIST || mode == Mode.NEW ? Gfx.CARD : Gfx.CARD; }
-
-	@Override
-	public String modelState() {
-		return mode == Mode.THREAD || mode == Mode.GIFS ? "chat" : "messages";
-	}
-
-	/** The peer whose thread is open (banners for them are skipped). */
-	public UUID openPeer() {
-		return mode == Mode.THREAD || mode == Mode.GIFS ? peer : null;
-	}
-
-	public static boolean isReading(UUID from) {
-		return instance != null && instance.lastOs != null && instance.lastOs.app() == instance
-			&& from.equals(instance.openPeer());
-	}
-
-	/** Opens a conversation (used by banners and Contacts). */
-	public static void openThread(PhoneOS os, UUID id, String name) {
-		os.open(instance);
-		instance.enterThread(id, name);
-	}
-
-	private void enterThread(UUID id, String name) {
-		mode = Mode.THREAD;
-		peer = id;
-		peerName = name;
-		scroll = 0;
-		menuFor = null;
-		editing = null;
-		Convo c = MessageStore.existingConvo(id);
-		if (c != null && c.unread > 0) {
-			c.unread = 0;
-			MessageStore.markDirty();
-		}
-	}
 
 	@Override
 	public void onOpen(PhoneOS os) {
-		lastOs = os;
+		this.os = os;
+	}
+
+	public UUID openPeer() {
+		return mode == Mode.THREAD ? peer : null;
+	}
+
+	public static boolean isReading(UUID from) {
+		return instance != null && instance.os != null && instance.os.app() == instance && from.equals(instance.openPeer());
+	}
+
+	public static void openThread(PhoneOS os, UUID id, String name) {
+		os.open(instance);
+		instance.enter(id, name);
+	}
+
+	/** Marks the conversation read and sends a read receipt for their latest message. */
+	public static void markRead(UUID id, String name) {
+		Convo c = MessageStore.existingConvo(id);
+		if (c == null) return;
+		c.unread = 0;
+		for (int i = c.msgs.size() - 1; i >= 0; i--) {
+			Msg m = c.msgs.get(i);
+			if (!m.mine) {
+				if (!m.id.equals(c.readSent)) {
+					c.readSent = m.id;
+					Contact ct = MessageStore.contact(id);
+					if (ct != null && ct.hasMod) Transport.read(id, name, m.id);
+				}
+				break;
+			}
+		}
+		MessageStore.markDirty();
+	}
+
+	private void enter(UUID id, String name) {
+		mode = Mode.THREAD;
+		sheet = Sheet.NONE;
+		peer = id;
+		peerName = name;
+		scroll = 0;
+		editing = null;
+		markRead(id, name);
 	}
 
 	@Override
 	public boolean back(PhoneOS os) {
-		if (menuFor != null) {
-			menuFor = null;
+		if (sheet != Sheet.NONE) {
+			sheet = Sheet.NONE;
 			return true;
 		}
-		switch (mode) {
-			case GIFS -> mode = Mode.THREAD;
-			case THREAD, NEW -> {
-				mode = Mode.LIST;
-				editing = null;
-			}
-			default -> {
-				return false;
-			}
+		if (editing != null) {
+			editing = null;
+			os.clearField();
+			return true;
 		}
-		scroll = 0;
-		return true;
+		if (mode != Mode.LIST) {
+			mode = Mode.LIST;
+			scroll = 0;
+			return true;
+		}
+		return false;
 	}
 
 	@Override
 	public void scroll(double amount) {
-		if (mode == Mode.THREAD) scroll = Mth.clamp(scroll + amount * 16, 0, maxScroll); // up = older
-		else scroll = Mth.clamp(scroll - amount * 16, 0, maxScroll);
+		if (mode == Mode.THREAD && sheet == Sheet.NONE) scroll = AppUi.clamp(scroll + amount * 46, 0, maxScroll);
+		else scroll = AppUi.clamp(scroll - amount * 46, 0, maxScroll);
 	}
 
 	@Override
-	public void render(AppContext c) {
-		lastOs = c.os;
+	public void render(Ctx x) {
+		os = x.os;
 		switch (mode) {
-			case LIST -> renderList(c);
-			case NEW -> renderNew(c);
-			case THREAD -> renderThread(c);
-			case GIFS -> renderGifs(c);
+			case LIST -> list(x);
+			case NEW -> newMessage(x);
+			case THREAD -> thread(x);
 		}
 	}
 
-	/* =========================== conversation list =========================== */
+	/* =========================== list =========================== */
 
-	private void renderList(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
-		int top = AppUi.bigTitle(c, "Messages", "plus", () -> {
+	private void list(Ctx x) {
+		Canvas c = x.c;
+		c.fill(0, 0, Ctx.W, Ctx.H, 0xFFFFFFFF);
+		c.text("Edit", 20, 62, 17, Canvas.REGULAR, AppUi.BLUE);
+		AppUi.iconButton(x, "g_plus", Ctx.W - 30, 72, 22, AppUi.BLUE, () -> {
 			mode = Mode.NEW;
 			scroll = 0;
 		});
-		int bottom = c.bottom();
-		List<Convo> convos = MessageStore.convos();
+		AppUi.largeTitle(x, "Messages", 92);
+		c.rrect(16, 140, Ctx.W - 32, 38, 11, 0xFFEEEEF0);
+		c.iconC("g_search", 36, 159, 16, AppUi.GRAY);
+		x.field("msg-search", 50, 140, Ctx.W - 80, 38, "Search", 17, AppUi.TEXT, s -> {});
+		String filter = x.os.fieldText().toLowerCase();
+
+		List<Convo> convos = new ArrayList<>();
+		for (Convo cv : MessageStore.convos()) if (filter.isEmpty() || (cv.name != null && cv.name.toLowerCase().contains(filter))) convos.add(cv);
+		double top = 190, bottom = Ctx.H - Ctx.BOTTOM, rowH = 78;
 		if (convos.isEmpty()) {
-			Gfx.center(g, "No messages yet", c.cx(), top + 40, Gfx.SEC);
-			Gfx.center(g, "Tap + to start one", c.cx(), top + 52, Gfx.SEC);
+			c.textC(filter.isEmpty() ? "No Messages" : "No Results", Ctx.W / 2, 330, 20, Canvas.SEMIBOLD, 0xFF3C3C43);
+			if (filter.isEmpty()) c.textC("Tap + to message a contact.", Ctx.W / 2, 360, 15, Canvas.REGULAR, AppUi.GRAY);
 			maxScroll = 0;
 			return;
 		}
-		int rowH = 34;
 		maxScroll = Math.max(0, convos.size() * rowH - (bottom - top));
-		int y = top - (int) scroll;
+		c.clipRect(0, top, Ctx.W, bottom - top);
+		double y = top - scroll;
 		for (Convo cv : convos) {
-			int y2 = y + rowH;
-			if (y2 > top && y < bottom) {
-				boolean hover = c.hover(c.x, Math.max(y, top), c.right(), Math.min(y2, bottom));
-				if (hover) AppUi.fillClip(g, c.x, y, c.right(), y2, top, bottom, 0xFFF2F2F7);
-				if (y >= top && y2 <= bottom) {
-					if (cv.unread > 0) Gfx.circle(g, c.x + 5, y + 16, 3, Gfx.BLUE);
-					Gfx.roundFace(g, cv.peer, cv.name, c.x + 10, y + 6, 22, hover ? 0xFFF2F2F7 : Gfx.CARD);
-					String time = Gfx.ago(cv.last);
-					Gfx.bold(g, Gfx.trim(cv.name, c.w - 60 - Gfx.width(time)), c.x + 38, y + 7, Gfx.TEXT);
-					Gfx.text(g, time, c.right() - 6 - Gfx.width(time), y + 7, Gfx.SEC);
-					Gfx.text(g, Gfx.trim(preview(cv), c.w - 46), c.x + 38, y + 19, Gfx.SEC);
-					g.fill(c.x + 38, y2 - 1, c.right(), y2, Gfx.SEP);
+			if (y + rowH > top && y < bottom) {
+				if (x.hover(0, Math.max(y, top), Ctx.W, rowH)) c.fill(0, y, Ctx.W, rowH, 0xFFF2F2F7);
+				if (cv.unread > 0) c.circle(9, y + rowH / 2, 5, AppUi.BLUE);
+				c.head(cv.peer, cv.name, 20, y + 12, 54);
+				if (Gfx.online(cv.peer)) c.onlineDot(66, y + 58, 6, 0xFFFFFFFF);
+				String when = AppUi.when(cv.last);
+				double tw = c.width(when, 15, Canvas.REGULAR);
+				c.text(c.trim(cv.name, Ctx.W - 140 - tw, 17, Canvas.SEMIBOLD), 88, y + 12, 17, Canvas.SEMIBOLD, AppUi.TEXT);
+				c.textR(when, Ctx.W - 34, y + 13, 15, Canvas.REGULAR, AppUi.GRAY);
+				c.iconC("g_chevron", Ctx.W - 20, y + 22, 12, 0xFFC4C4C6);
+				List<String> lines = c.wrap(preview(cv), Ctx.W - 120, 15, Canvas.REGULAR);
+				for (int i = 0; i < Math.min(2, lines.size()); i++) {
+					String l = i == 1 && lines.size() > 2 ? c.trim(lines.get(1) + "…", Ctx.W - 120, 15, Canvas.REGULAR) : lines.get(i);
+					c.text(l, 88, y + 36 + i * 19, 15, Canvas.REGULAR, AppUi.GRAY);
 				}
+				c.fill(88, y + rowH - 0.6, Ctx.W - 88, 0.6, AppUi.SEP);
 				UUID id = cv.peer;
 				String name = cv.name;
-				c.hitClipped(c.x, y, c.right(), y2, top, bottom, () -> enterThread(id, name), null);
+				x.hitIn(0, y, Ctx.W, rowH, top, bottom, () -> enter(id, name), null);
 			}
-			y = y2;
+			y += rowH;
 		}
+		c.unclip();
 	}
 
 	private static String preview(Convo cv) {
 		if (cv.msgs.isEmpty()) return "";
 		Msg m = cv.msgs.get(cv.msgs.size() - 1);
-		String who = m.mine ? "You: " : "";
-		if (m.deleted) return who + "Message deleted";
-		if (m.gif != null) return who + "GIF";
-		return who + m.text;
+		if (m.deleted) return m.mine ? "You unsent a message" : "Message unsent";
+		if (m.gif != null) return "GIF";
+		if (m.photo != null) return "Photo";
+		return m.text;
 	}
 
-	/* =========================== new message: pick a contact =========================== */
+	/* =========================== new message =========================== */
 
-	private void renderNew(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
-		int top = AppUi.header(c, "New Message", () -> mode = Mode.LIST, null, null);
-		int bottom = c.bottom();
+	private void newMessage(Ctx x) {
+		Canvas c = x.c;
+		c.fill(0, 0, Ctx.W, Ctx.H, 0xFFFFFFFF);
+		c.textC("New Message", Ctx.W / 2, 62, 17, Canvas.SEMIBOLD, AppUi.TEXT);
+		c.textR("Cancel", Ctx.W - 18, 62, 17, Canvas.REGULAR, AppUi.BLUE);
+		x.hit(Ctx.W - 90, 52, 90, 40, () -> mode = Mode.LIST);
+		c.text("To:", 18, 106, 16, Canvas.REGULAR, AppUi.GRAY);
+		c.fill(0, 134, Ctx.W, 0.6, AppUi.SEP);
 		List<Contact> list = new ArrayList<>();
 		for (Contact ct : MessageStore.contacts()) if (ct.hasMod) list.add(ct);
 		if (list.isEmpty()) {
-			Gfx.center(g, "No Mars Phone contacts yet", c.cx(), top + 30, Gfx.SEC);
-			AppUi.button(c, c.x + 20, top + 46, c.right() - 20, top + 62, "Open Contacts", Gfx.BLUE, Gfx.WHITE,
-				() -> c.os.open("contacts"));
+			c.textC("No contacts with Mars Phone yet", Ctx.W / 2, 220, 16, Canvas.MEDIUM, AppUi.GRAY);
+			AppUi.pill(x, Ctx.W / 2, 250, "Open Contacts", AppUi.BLUE, 0xFFFFFFFF, () -> x.os.open("contacts"));
 			return;
 		}
-		int rowH = 28;
-		maxScroll = Math.max(0, list.size() * rowH - (bottom - top));
-		int y = top - (int) scroll;
+		double y = 146;
 		for (Contact ct : list) {
-			int y2 = y + rowH;
-			if (y >= top && y2 <= bottom) {
-				boolean hover = c.hover(c.x, y, c.right(), y2);
-				if (hover) g.fill(c.x, y, c.right(), y2, 0xFFF2F2F7);
-				Gfx.roundFace(g, ct.id, ct.name, c.x + 10, y + 5, 18, hover ? 0xFFF2F2F7 : Gfx.CARD);
-				Gfx.text(g, ct.name, c.x + 34, y + 10, Gfx.TEXT);
-				if (Gfx.online(ct.id)) Gfx.circle(g, c.right() - 12, y + 14, 3, Gfx.GREEN);
-				g.fill(c.x + 34, y2 - 1, c.right(), y2, Gfx.SEP);
-				UUID id = ct.id;
-				String name = ct.name;
-				c.hit(c.x, y, c.right(), y2, () -> enterThread(id, name));
-			}
-			y = y2;
+			if (y > Ctx.H - 90) break;
+			if (x.hover(0, y, Ctx.W, 58)) c.fill(0, y, Ctx.W, 58, 0xFFF2F2F7);
+			c.head(ct.id, ct.name, 18, y + 9, 40);
+			c.text(ct.name, 72, y + 18, 17, Canvas.REGULAR, AppUi.TEXT);
+			if (Gfx.online(ct.id)) c.circle(Ctx.W - 28, y + 29, 5, AppUi.GREEN);
+			c.fill(72, y + 57.4, Ctx.W - 72, 0.6, AppUi.SEP);
+			UUID id = ct.id;
+			String name = ct.name;
+			x.hit(0, y, Ctx.W, 58, () -> enter(id, name));
+			y += 58;
 		}
 	}
 
 	/* =========================== thread =========================== */
 
-	private static final int BAR_H = 24;
-
-	private void renderThread(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
+	private void thread(Ctx x) {
+		Canvas c = x.c;
 		Convo cv = MessageStore.convo(peer, peerName);
 		Contact contact = MessageStore.contact(peer);
 		boolean canSend = contact != null && contact.hasMod;
+		if (cv.unread > 0) markRead(peer, peerName);
 
-		// header: back, face + name, online state
-		int top = c.y + 30;
-		g.fill(c.x, c.y, c.right(), top, 0xFFF7F7F9);
-		g.fill(c.x, top - 1, c.right(), top, Gfx.SEP);
-		Gfx.icon(g, "back", c.x + 10, c.y + 14, 1, Gfx.BLUE);
-		c.hit(c.x, c.y, c.x + 26, top, () -> back(c.os));
-		Gfx.roundFace(g, peer, peerName, c.cx() - 8, c.y + 2, 16, 0xFFF7F7F9);
-		boolean online = Gfx.online(peer);
-		String sub = !canSend ? "No Mars Phone yet" : online ? peerName : peerName + " · offline";
-		Gfx.center(g, Gfx.trim(sub, c.w - 50), c.cx(), c.y + 20, online && canSend ? Gfx.TEXT : Gfx.SEC);
+		c.fill(0, 0, Ctx.W, Ctx.H, 0xFFFFFFFF);
+		double composerY = Ctx.H - Ctx.BOTTOM - 50;
+		double top = 140, bottom = composerY - (editing != null ? 30 : 0) - 6;
+		bubbles(x, cv, top, bottom);
 
-		int bottom = c.bottom() - BAR_H - (editing != null ? 12 : 0);
-		drawBubbles(c, cv, top, bottom);
+		// header (translucent like iOS)
+		c.fill(0, 0, Ctx.W, top, 0xF5F9F9F9);
+		c.fill(0, top - 0.6, Ctx.W, 0.6, 0xFFD8D8DC);
+		int unreadElse = MessageStore.totalUnread();
+		AppUi.backButton(x, unreadElse > 0 ? String.valueOf(unreadElse) : null, AppUi.BLUE, () -> back(x.os));
+		c.head(peer, peerName, Ctx.W / 2 - 27, 58, 54);
+		if (Gfx.online(peer)) c.onlineDot(Ctx.W / 2 + 20, 106, 6, 0xFFF9F9F9);
+		String title = c.trim(peerName, 200, 12, Canvas.MEDIUM);
+		double tw = c.width(title, 12, Canvas.MEDIUM);
+		c.text(title, Ctx.W / 2 - tw / 2 - 4, 116, 12, Canvas.MEDIUM, AppUi.TEXT);
+		c.iconC("g_chevron", Ctx.W / 2 + tw / 2 + 5, 123, 9, AppUi.GRAY);
+		x.hit(Ctx.W / 2 - 80, 54, 160, 80, () -> x.os.open("contacts"));
+		AppUi.iconButton(x, "g_video", Ctx.W - 74, 86, 26, AppUi.BLUE, () -> {
+			if (canSend) CallManager.start(peer, peerName);
+		});
+		AppUi.iconButton(x, "g_phone", Ctx.W - 30, 86, 22, AppUi.BLUE, () -> {
+			if (canSend) CallManager.start(peer, peerName);
+		});
 
-		// compose bar
-		int barY = c.bottom() - BAR_H;
-		g.fill(c.x, barY - (editing != null ? 12 : 0), c.right(), c.bottom(), Gfx.CARD);
+		// composer
+		c.fill(0, composerY - 8, Ctx.W, Ctx.H - composerY + 8, 0xFFFFFFFF);
 		if (editing != null) {
-			Gfx.text(g, "Editing message", c.x + 8, barY - 10, Gfx.BLUE);
-			String cancel = "Cancel";
-			int cx2 = c.right() - 8 - Gfx.width(cancel);
-			Gfx.text(g, cancel, cx2, barY - 10, Gfx.RED);
-			c.hit(cx2 - 3, barY - 12, c.right(), barY, () -> {
+			c.fill(0, composerY - 34, Ctx.W, 30, 0xFFF2F2F7);
+			c.text("Editing", 18, composerY - 27, 14, Canvas.SEMIBOLD, AppUi.BLUE);
+			c.textR("Cancel", Ctx.W - 18, composerY - 27, 14, Canvas.REGULAR, AppUi.RED);
+			x.hit(Ctx.W - 90, composerY - 34, 90, 30, () -> {
 				editing = null;
-				c.os.setInputText("");
+				x.os.clearField();
 			});
 		}
 		if (!canSend) {
-			Gfx.center(g, "Add them in Contacts first", c.cx(), barY + 8, Gfx.SEC);
-			return;
+			c.textC(contact == null ? "Add them in Contacts to message" : "Waiting for them to accept…", Ctx.W / 2, composerY + 10, 14, Canvas.REGULAR, AppUi.GRAY);
+		} else {
+			boolean plusHover = x.hover(10, composerY, 38, 38);
+			c.circle(29, composerY + 19, 17, plusHover ? 0xFFDCDCE0 : 0xFFEEEEF0);
+			c.iconC("g_plus", 29, composerY + 19, 16, 0xFF8E8E93);
+			if (editing == null) x.hit(10, composerY, 38, 38, () -> sheet = sheet == Sheet.PLUS ? Sheet.NONE : Sheet.PLUS);
+			double fx = 56, fw = Ctx.W - fx - 12;
+			c.rrect(fx, composerY + 1, fw, 36, 18, 0xFFFFFFFF);
+			c.rrectStroke(fx, composerY + 1, fw, 36, 18, 1, 0xFFC7C7CC);
+			String key = editing != null ? "edit:" + editing : "chat:" + peer;
+			x.field(key, fx + 14, composerY + 1, fw - 52, 36, "iMessage", 17, AppUi.TEXT, this::submit);
+			boolean ready = !x.os.fieldText().isBlank();
+			if (ready) {
+				c.circle(fx + fw - 19, composerY + 19, 14, AppUi.BLUE);
+				c.iconC(editing != null ? "g_check" : "g_send", fx + fw - 19, composerY + 19, 15, 0xFFFFFFFF);
+				x.hit(fx + fw - 36, composerY, 36, 38, () -> submit(x.os.fieldText()));
+			} else {
+				c.iconC("g_mic", fx + fw - 19, composerY + 19, 18, 0xFFAEAEB2);
+			}
 		}
-		// GIF button
-		int gx = c.x + 5, gy = barY + 4;
-		boolean gifHover = c.hover(gx, gy, gx + 22, gy + 16);
-		Gfx.rrect(g, gx, gy, gx + 22, gy + 16, 6, gifHover ? 0xFFD1D1D6 : 0xFFE5E5EA);
-		Gfx.icon(g, "gif", gx + 11, gy + 8, 1, 0xFF3C3C43);
-		if (editing == null) c.hit(gx, gy, gx + 22, gy + 16, this::openGifs);
-		// text field
-		int fx1 = gx + 26, fx2 = c.right() - 24;
-		Gfx.rrect(g, fx1, gy, fx2, gy + 16, 8, 0xFFFFFFFF);
-		Gfx.rrect(g, fx1 + 1, gy + 1, fx2 - 1, gy + 15, 7, 0xFFFFFFFF);
-		g.fill(fx1 + 6, gy, fx2 - 6, gy + 1, 0xFFD1D1D6);
-		g.fill(fx1 + 6, gy + 15, fx2 - 6, gy + 16, 0xFFD1D1D6);
-		g.fill(fx1, gy + 6, fx1 + 1, gy + 10, 0xFFD1D1D6);
-		g.fill(fx2 - 1, gy + 6, fx2, gy + 10, 0xFFD1D1D6);
-		String key = editing != null ? "edit:" + editing : "chat:" + peer;
-		c.input(new InputSpec(key, fx1 + 7, gy + 4, fx2 - fx1 - 12, editing != null ? "Edit message" : "iMessage",
-			Transport.MAX_TEXT, Gfx.TEXT, this::submit));
-		// send button
-		boolean ready = !c.os.inputText().isBlank();
-		int sx = c.right() - 20, sy = gy;
-		Gfx.circle(g, sx + 8, sy + 8, 8, ready ? Gfx.BLUE : 0xFFC7C7CC);
-		Gfx.icon(g, editing != null ? "check" : "send", sx + 8, sy + 8, 1, Gfx.WHITE);
-		c.hit(sx, sy, sx + 16, sy + 16, () -> submit(c.os.inputText()));
 
-		if (menuFor != null) drawMenu(c, cv);
+		switch (sheet) {
+			case PLUS -> plusMenu(x, composerY);
+			case GIFS -> gifSheet(x);
+			case PHOTOS -> photoSheet(x);
+			case ACTIONS -> actions(x, cv);
+			case VIEW -> photoView(x);
+			default -> {
+			}
+		}
 	}
 
 	private void submit(String text) {
-		if (text == null || text.isBlank() || lastOs == null) return;
+		if (text == null || text.isBlank() || os == null) return;
 		if (editing != null) {
-			Msg m = MessageStore.find(MessageStore.existingConvo(peer), editing);
-			Transport.edit(peer, peerName, m, text);
+			Transport.edit(peer, peerName, MessageStore.find(MessageStore.existingConvo(peer), editing), text);
 			editing = null;
 		} else {
 			String t = text.strip();
-			if (looksLikeGif(t)) Transport.sendGif(peer, peerName, t);
+			if (t.startsWith("https://") && (t.toLowerCase().contains(".gif") || t.contains("giphy.com/media"))) Transport.sendGif(peer, peerName, t);
 			else Transport.sendText(peer, peerName, t);
 		}
-		lastOs.setInputText("");
+		os.clearField();
 		scroll = 0;
 	}
 
-	private static boolean looksLikeGif(String s) {
-		if (!GifCache.isSendableUrl(s)) return false;
-		String l = s.toLowerCase();
-		return l.contains(".gif") || l.contains("giphy.com/media") || l.contains("klipy.co");
-	}
+	private record Laid(Msg m, List<String> lines, double w, double h, boolean gap, String stamp) {}
 
-	/** Measured bubble for layout. */
-	private record Laid(Msg m, List<String> lines, int bw, int bh, int extra) {}
-
-	private void drawBubbles(AppContext c, Convo cv, int top, int bottom) {
-		GuiGraphicsExtractor g = c.g;
-		int maxW = Math.max(40, c.w * 7 / 10);
+	private void bubbles(Ctx x, Convo cv, double top, double bottom) {
+		Canvas c = x.c;
+		double maxW = 262;
 		List<Laid> laid = new ArrayList<>();
-		int total = 6;
 		Msg lastMine = null;
 		for (Msg m : cv.msgs) if (m.mine) lastMine = m;
+		double total = 12;
+		Msg prev = null;
 		for (Msg m : cv.msgs) {
-			List<String> lines;
-			int bw, bh;
+			List<String> lines = List.of();
+			double w, h;
 			if (m.deleted) {
-				lines = List.of(m.mine ? "You deleted a message" : "Message deleted");
-				bw = Gfx.width(lines.get(0)) + 14;
-				bh = 16;
-			} else if (m.gif != null) {
-				lines = List.of();
-				GifCache.Anim a = GifCache.get(m.gif);
-				int gw = Math.min(maxW, 96);
-				int gh = a == null ? 64 : Math.max(24, Math.min(120, Math.round(gw * (float) a.height / a.width)));
-				bw = gw;
-				bh = gh;
+				w = 0;
+				h = 20;
+			} else if (m.gif != null || m.photo != null) {
+				BufferedImage img = image(m);
+				w = 210;
+				h = img == null ? 160 : AppUi.clamp(w * img.getHeight() / img.getWidth(), 80, 300);
 			} else {
-				lines = Gfx.wrap(m.text, maxW - 14);
-				int w = 0;
-				for (String l : lines) w = Math.max(w, Gfx.width(l));
-				bw = w + 14;
-				bh = lines.size() * 10 + 6;
+				lines = c.wrap(m.text, maxW - 26, 17, Canvas.REGULAR);
+				double lw = 0;
+				for (String l : lines) lw = Math.max(lw, c.width(l, 17, Canvas.REGULAR));
+				w = lw + 26;
+				h = lines.size() * 21.5 + 16;
 			}
-			int extra = (m.edited && !m.deleted ? 9 : 0) + (m == lastMine ? 9 : 0);
-			laid.add(new Laid(m, lines, bw, bh, extra));
-			total += bh + extra + 4;
+			boolean gap = prev == null || prev.mine != m.mine;
+			String stamp = prev == null || m.time - prev.time > 15 * 60_000 ? AppUi.when(m.time).equals(AppUi.time(m.time))
+				? "Today " + AppUi.time(m.time) : AppUi.when(m.time) + " " + AppUi.time(m.time) : null;
+			laid.add(new Laid(m, lines, w, h, gap, stamp));
+			total += h + (gap ? 10 : 3) + (stamp != null ? 34 : 0) + (m.edited && !m.deleted ? 16 : 0) + (m == lastMine ? 18 : 0);
+			prev = m;
 		}
 		maxScroll = Math.max(0, total - (bottom - top));
 		scroll = Math.min(scroll, maxScroll);
 
-		int y = bottom - 4 + (int) scroll;
+		c.clipRect(0, top, Ctx.W, bottom - top);
+		double y = bottom - 6 + scroll;
 		for (int i = laid.size() - 1; i >= 0; i--) {
 			Laid l = laid.get(i);
 			Msg m = l.m();
-			y -= l.extra();
-			int by2 = y, by1 = y - l.bh();
-			int bx1 = m.mine ? c.right() - 8 - l.bw() : c.x + 8;
-			int bx2 = bx1 + l.bw();
-			if (by2 > top && by1 < bottom) {
-				drawBubble(c, l, bx1, by1, bx2, by2, top, bottom);
-				// little labels under the bubble
-				int ly = by2 + 1;
-				if (m.edited && !m.deleted) {
-					String e = "Edited";
-					AppUi.textClip(g, e, m.mine ? bx2 - Gfx.width(e) : bx1, ly, top, bottom, Gfx.SEC);
-					ly += 9;
-				}
-				if (m.mine && m == lastMine) {
-					String s = Transport.waitingFor(peer) && m.status == MessageStore.QUEUED ? "Waiting for them to come online"
-						: m.status == MessageStore.DELIVERED ? "Delivered" : m.status == MessageStore.SENT ? "Sent" : "Sending…";
-					AppUi.textClip(g, s, c.right() - 8 - Gfx.width(s), ly, top, bottom, Gfx.SEC);
-				}
+			if (m == lastMine) {
+				String s = statusText(m);
+				c.textR(s, Ctx.W - 16, y - 15, 12, Canvas.MEDIUM, AppUi.GRAY);
+				y -= 18;
 			}
-			y = by1 - 4;
+			if (m.edited && !m.deleted) {
+				if (m.mine) c.textR("Edited", Ctx.W - 18, y - 15, 12, Canvas.MEDIUM, AppUi.BLUE);
+				else c.text("Edited", 20, y - 15, 12, Canvas.MEDIUM, AppUi.GRAY);
+				y -= 16;
+			}
+			double by = y - l.h();
+			if (y > top - 400 && by < bottom) drawBubble(x, l, by, top, bottom);
+			y = by - (l.gap() ? 10 : 3);
+			if (l.stamp() != null) {
+				c.textC(l.stamp(), Ctx.W / 2, y - 22, 11.5f, Canvas.MEDIUM, AppUi.GRAY);
+				y -= 34;
+			}
 		}
+		c.unclip();
 	}
 
-	private void drawBubble(AppContext c, Laid l, int x1, int y1, int x2, int y2, int top, int bottom) {
-		GuiGraphicsExtractor g = c.g;
+	private String statusText(Msg m) {
+		if (m.deleted) return "";
+		if (m.photo != null && m.progress < 100) return "Sending… " + m.progress + "%";
+		return switch (m.status) {
+			case MessageStore.READ -> "Read " + AppUi.time(m.readAt);
+			case MessageStore.DELIVERED -> "Delivered";
+			case MessageStore.SENT -> "Sent";
+			default -> Transport.waitingFor(peer) ? "Not Delivered · they're offline" : "Sending…";
+		};
+	}
+
+	private void drawBubble(Ctx x, Laid l, double y, double top, double bottom) {
+		Canvas c = x.c;
 		Msg m = l.m();
 		if (m.deleted) {
-			AppUi.rrectClip(g, x1, y1, x2, y2, 8, top, bottom, 0xFFF2F2F7);
-			AppUi.textClip(g, l.lines().get(0), x1 + 7, y1 + 4, top, bottom, Gfx.SEC);
-		} else if (m.gif != null) {
-			GifCache.Anim a = GifCache.get(m.gif);
-			if (a != null) {
-				Gfx.imageCover(g, a.frame(), a.width, a.height, x1, y1, x2, y2, top, bottom);
-				if (y1 >= top && y2 <= bottom) Gfx.cornerMask(g, x1, y1, x2, y2, 8, Gfx.CARD);
-			} else if (GifCache.failed(m.gif)) {
-				AppUi.rrectClip(g, x1, y1, x2, y2, 8, top, bottom, 0xFFE5E5EA);
-				AppUi.textClip(g, "GIF unavailable", x1 + 6, (y1 + y2) / 2 - 4, top, bottom, Gfx.SEC);
-			} else {
-				AppUi.loading(g, x1, y1, x2, y2, top, bottom);
-			}
-		} else {
-			int bg = m.mine ? Gfx.BLUE : Gfx.BUBBLE;
-			int fg = m.mine ? Gfx.WHITE : Gfx.TEXT;
-			AppUi.rrectClip(g, x1, y1, x2, y2, 8, top, bottom, bg);
-			int ty = y1 + 4;
-			for (String line : l.lines()) {
-				AppUi.textClip(g, line, x1 + 7, ty, top, bottom, fg);
-				ty += 10;
-			}
-		}
-		if (m.mine && !m.deleted) {
-			String id = m.id;
-			c.hitClipped(x1, y1, x2, y2, top, bottom, () -> menuFor = id, () -> menuFor = id);
-		}
-	}
-
-	/** Action sheet for one of my messages: Edit / Delete / Cancel. */
-	private void drawMenu(AppContext c, Convo cv) {
-		GuiGraphicsExtractor g = c.g;
-		Msg m = MessageStore.find(cv, menuFor);
-		if (m == null || m.deleted) {
-			menuFor = null;
+			c.textC(m.mine ? "You unsent a message." : peerName + " unsent a message.", Ctx.W / 2, y + 2, 12.5f, Canvas.REGULAR, AppUi.GRAY);
 			return;
 		}
-		g.fill(c.x, c.y, c.right(), c.bottom(), 0x66000000);
-		c.hit(c.x, c.y, c.right(), c.bottom(), () -> menuFor = null); // tap outside closes
-		boolean canEdit = m.gif == null;
-		int rows = canEdit ? 2 : 1;
-		int bx1 = c.x + 8, bx2 = c.right() - 8;
-		int cancelY = c.bottom() - 26;
-		int sheetY = cancelY - 6 - rows * 22;
-		Gfx.rrect(g, bx1, sheetY, bx2, sheetY + rows * 22, 9, 0xFFF9F9F9);
-		int y = sheetY;
-		if (canEdit) {
-			menuRow(c, bx1, y, bx2, "Edit", Gfx.BLUE, () -> {
-				editing = m.id;
-				menuFor = null;
-				c.os.setInputText(m.text);
-			});
-			g.fill(bx1, y + 21, bx2, y + 22, Gfx.SEP);
-			y += 22;
+		double bx = m.mine ? Ctx.W - 14 - l.w() : 14;
+		if (m.gif != null || m.photo != null) {
+			BufferedImage img = image(m);
+			if (img != null) c.cover(img, bx, y, l.w(), l.h(), 18);
+			else {
+				c.rrect(bx, y, l.w(), l.h(), 18, 0xFFE9E9EB);
+				boolean failed = m.gif != null && GifCache.failed(m.gif);
+				c.textC(failed ? "GIF unavailable" : "Loading…", bx + l.w() / 2, y + l.h() / 2 - 8, 13, Canvas.MEDIUM, AppUi.GRAY);
+			}
+			if (m.photo != null && m.mine && m.progress < 100) {
+				c.rrect(bx + 12, y + l.h() - 18, l.w() - 24, 5, 2.5, 0x88FFFFFF);
+				c.rrect(bx + 12, y + l.h() - 18, (l.w() - 24) * m.progress / 100.0, 5, 2.5, 0xFFFFFFFF);
+			}
+		} else {
+			int bg = m.mine ? 0xFF1F8BFF : 0xFFE9E9EB, fg = m.mine ? 0xFFFFFFFF : 0xFF000000;
+			c.rrect(bx, y, l.w(), l.h(), 18, bg);
+			double ty = y + 8;
+			for (String line : l.lines()) {
+				c.text(line, bx + 13, ty, 17, Canvas.REGULAR, fg);
+				ty += 21.5;
+			}
 		}
-		menuRow(c, bx1, y, bx2, "Delete for everyone", Gfx.RED, () -> {
-			Transport.delete(peer, peerName, m);
-			if (m.id.equals(editing)) editing = null;
-			menuFor = null;
-			Notifications.toast("Message deleted");
-		});
-		Gfx.rrect(g, bx1, cancelY, bx2, cancelY + 22, 9, 0xFFFFFFFF);
-		menuRow(c, bx1, cancelY, bx2, "Cancel", Gfx.BLUE, () -> menuFor = null);
+		String id = m.id;
+		Runnable open = m.photo != null ? () -> {
+			viewing = m.photo;
+			sheet = Sheet.VIEW;
+		} : m.mine ? () -> {
+			actionFor = id;
+			sheet = Sheet.ACTIONS;
+		} : null;
+		Runnable right = m.mine ? () -> {
+			actionFor = id;
+			sheet = Sheet.ACTIONS;
+		} : null;
+		if (open != null || right != null) x.hitIn(bx, y, l.w(), l.h(), top, bottom, open, right);
 	}
 
-	private void menuRow(AppContext c, int x1, int y, int x2, String label, int color, Runnable action) {
-		boolean hover = c.hover(x1, y, x2, y + 22);
-		if (hover) c.g.fill(x1 + 4, y + 2, x2 - 4, y + 20, 0x14000000);
-		Gfx.boldCenter(c.g, label, (x1 + x2) / 2, y + 7, color);
-		c.hit(x1, y, x2, y + 22, action);
+	private static BufferedImage image(Msg m) {
+		if (m.gif != null) {
+			GifCache.Anim a = GifCache.get(m.gif);
+			return a == null ? null : a.frame();
+		}
+		if (m.photo != null) {
+			return PHOTO_CACHE.computeIfAbsent(m.photo, p -> PhotoStore.load(Path.of(p), 600));
+		}
+		return null;
 	}
 
-	/* =========================== GIF picker =========================== */
+	/* ---------- sheets ---------- */
+
+	private void dim(Ctx x) {
+		x.c.fill(0, 0, Ctx.W, Ctx.H, 0x66000000);
+		x.hit(0, 0, Ctx.W, Ctx.H, () -> sheet = Sheet.NONE);
+	}
+
+	private void plusMenu(Ctx x, double composerY) {
+		Canvas c = x.c;
+		dim(x);
+		double w = 220, h = 112, mx = 12, my = composerY - h - 10;
+		c.rrect(mx, my, w, h, 16, 0xF7F7F7FA);
+		String[][] rows = {{"g_gif", "GIFs"}, {"g_camera", "Photos"}};
+		for (int i = 0; i < rows.length; i++) {
+			double ry = my + 4 + i * 52;
+			if (x.hover(mx, ry, w, 52)) c.rrect(mx + 4, ry, w - 8, 52, 12, 0x14000000);
+			c.circle(mx + 32, ry + 26, 17, i == 0 ? 0xFFAF52DE : 0xFF34C759);
+			c.iconC(rows[i][0], mx + 32, ry + 26, 18, 0xFFFFFFFF);
+			c.text(rows[i][1], mx + 62, ry + 16, 17, Canvas.REGULAR, AppUi.TEXT);
+			int idx = i;
+			x.hit(mx, ry, w, 52, () -> {
+				if (idx == 0) openGifs();
+				else {
+					sheet = Sheet.PHOTOS;
+					scroll = 0;
+				}
+			});
+		}
+	}
 
 	private void openGifs() {
-		mode = Mode.GIFS;
-		scroll = 0;
+		sheet = Sheet.GIFS;
 		gifs = new ArrayList<>();
-		if (GifSearch.available()) runSearch("");
-		else gifStatus = "";
+		scroll = 0;
+		if (GifSearch.available()) search("");
 	}
 
-	private void runSearch(String q) {
+	private void search(String q) {
 		gifStatus = "Searching…";
-		GifSearch.search(q, results -> {
-			gifs = results;
-			gifStatus = results.isEmpty() ? "No GIFs found" : "";
-			scroll = 0;
+		GifSearch.search(q, r -> {
+			gifs = r;
+			gifStatus = r.isEmpty() ? "No GIFs found" : "";
 		}, err -> gifStatus = err);
+	}
+
+	private void sheetFrame(Ctx x, String title, double height) {
+		Canvas c = x.c;
+		dim(x);
+		double y = Ctx.H - height;
+		c.rrect(0, y, Ctx.W, height + 40, 22, 0xFFF2F2F7);
+		x.hit(0, y, Ctx.W, height, () -> {});
+		c.rrect(Ctx.W / 2 - 18, y + 7, 36, 5, 2.5, 0xFFC7C7CC);
+		c.text(title, 20, y + 22, 20, Canvas.BOLD, AppUi.TEXT);
+		c.textR("Done", Ctx.W - 20, y + 25, 17, Canvas.SEMIBOLD, AppUi.BLUE);
+		x.hit(Ctx.W - 90, y + 14, 90, 36, () -> sheet = Sheet.NONE);
+	}
+
+	private void gifSheet(Ctx x) {
+		Canvas c = x.c;
+		double h = 560, y0 = Ctx.H - h;
+		sheetFrame(x, "GIFs", h);
+		c.rrect(16, y0 + 60, Ctx.W - 32, 38, 11, 0xFFE3E3E8);
+		c.iconC("g_search", 36, y0 + 79, 16, AppUi.GRAY);
+		x.field("gif:" + peer, 50, y0 + 60, Ctx.W - 80, 38,
+			GifSearch.available() ? "Search " + GifSearch.provider() + " or paste a link" : "Paste a GIF link (https://…)", 16, AppUi.TEXT, this::gifSubmit);
+		double top = y0 + 108, bottom = Ctx.H - 10;
+		if (!GifSearch.available()) {
+			double ty = top + 20;
+			for (String line : c.wrap("Paste any GIF link and press Enter. To search, add a free KLIPY key (or a GIPHY key) in Settings — Tenor's API shut down in June 2026.", Ctx.W - 60, 15, Canvas.REGULAR)) {
+				c.textC(line, Ctx.W / 2, ty, 15, Canvas.REGULAR, AppUi.GRAY);
+				ty += 21;
+			}
+			AppUi.pill(x, Ctx.W / 2, ty + 16, "Open Settings", AppUi.BLUE, 0xFFFFFFFF, () -> x.os.open("settings"));
+			return;
+		}
+		if (!gifStatus.isEmpty()) c.textC(gifStatus, Ctx.W / 2, top + 10, 14, Canvas.MEDIUM, AppUi.GRAY);
+		double gap = 4, cell = (Ctx.W - 24 - gap) / 2;
+		int rows = (gifs.size() + 1) / 2;
+		maxScroll = Math.max(0, rows * (cell * 0.8 + gap) - (bottom - top));
+		c.clipRect(0, top, Ctx.W, bottom - top);
+		for (int i = 0; i < gifs.size(); i++) {
+			GifSearch.Result r = gifs.get(i);
+			double gx = 12 + (i % 2) * (cell + gap), gy = top + (i / 2) * (cell * 0.8 + gap) - scroll;
+			if (gy + cell * 0.8 < top || gy > bottom) continue;
+			GifCache.Anim a = GifCache.get(r.preview());
+			if (a != null) c.cover(a.frame(), gx, gy, cell, cell * 0.8, 10);
+			else c.rrect(gx, gy, cell, cell * 0.8, 10, 0xFFE3E3E8);
+			x.hitIn(gx, gy, cell, cell * 0.8, top, bottom, () -> {
+				Transport.sendGif(peer, peerName, r.url());
+				sheet = Sheet.NONE;
+				scroll = 0;
+			}, null);
+		}
+		c.unclip();
 	}
 
 	private void gifSubmit(String text) {
@@ -465,68 +553,92 @@ public final class MessagesApp implements PhoneApp {
 		if (t.isEmpty()) return;
 		if (t.startsWith("https://")) {
 			if (Transport.sendGif(peer, peerName, t) != null) {
-				mode = Mode.THREAD;
-				scroll = 0;
-				if (lastOs != null) lastOs.setInputText("");
-			} else {
-				Notifications.toast("Not a valid https link");
-			}
-			return;
-		}
-		if (!GifSearch.available()) {
+				sheet = Sheet.NONE;
+				os.clearField();
+			} else Notifications.toast("Not a valid link");
+		} else if (GifSearch.available()) {
+			search(t);
+		} else {
 			Notifications.toast("Paste a GIF link, or add a key in Settings");
-			return;
 		}
-		runSearch(t);
 	}
 
-	private void renderGifs(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
-		int top = AppUi.header(c, "GIFs", () -> mode = Mode.THREAD, null, null);
-		// search field
-		int fy = top + 4;
-		Gfx.rrect(g, c.x + 6, fy, c.right() - 6, fy + 16, 7, 0xFFE5E5EA);
-		Gfx.icon(g, "search", c.x + 14, fy + 8, 1, Gfx.SEC);
-		c.input(new InputSpec("gif:" + peer, c.x + 22, fy + 4, c.w - 34,
-			GifSearch.available() ? "Search " + GifSearch.provider() + " or paste link" : "Paste a GIF link (https://…)",
-			400, Gfx.TEXT, this::gifSubmit));
-		top = fy + 20;
-		int bottom = c.bottom();
-
-		if (!GifSearch.available()) {
-			int y = top + 14;
-			for (String line : Gfx.wrap("Paste any GIF link and press Enter. For GIF search, add a free KLIPY key "
-				+ "(or a GIPHY key) in Settings. Tenor's API shut down in June 2026.", c.w - 20)) {
-				Gfx.center(g, line, c.cx(), y, Gfx.SEC);
-				y += 10;
-			}
-			AppUi.button(c, c.x + 20, y + 8, c.right() - 20, y + 24, "Open Settings", Gfx.BLUE, Gfx.WHITE,
-				() -> c.os.open("settings"));
+	private void photoSheet(Ctx x) {
+		Canvas c = x.c;
+		double h = 520, y0 = Ctx.H - h;
+		sheetFrame(x, "Photos", h);
+		List<PhotoStore.Photo> photos = PhotoStore.photos();
+		double top = y0 + 60, bottom = Ctx.H - 10;
+		if (photos.isEmpty()) {
+			c.textC("No photos yet — take one with Camera", Ctx.W / 2, top + 30, 15, Canvas.REGULAR, AppUi.GRAY);
 			return;
 		}
-		if (!gifStatus.isEmpty()) Gfx.center(g, gifStatus, c.cx(), top + 6, Gfx.SEC);
-		int gap = 3, cols = 2;
-		int cell = (c.w - 8 - gap) / cols;
-		int rows = (gifs.size() + cols - 1) / cols;
-		int listTop = top + (gifStatus.isEmpty() ? 2 : 18);
-		maxScroll = Math.max(0, rows * (cell + gap) - (bottom - listTop));
-		for (int i = 0; i < gifs.size(); i++) {
-			GifSearch.Result r = gifs.get(i);
-			int x1 = c.x + 4 + (i % cols) * (cell + gap);
-			int y1 = listTop + (i / cols) * (cell + gap) - (int) scroll;
-			int y2 = y1 + cell;
-			if (y2 <= listTop || y1 >= bottom) continue;
-			GifCache.Anim a = GifCache.get(r.preview());
-			if (a != null) Gfx.imageCover(g, a.frame(), a.width, a.height, x1, y1, x1 + cell, y2, listTop, bottom);
-			else AppUi.loading(g, x1, y1, x1 + cell, y2, listTop, bottom);
-			if (c.hover(x1, Math.max(y1, listTop), x1 + cell, Math.min(y2, bottom))) {
-				AppUi.fillClip(g, x1, y1, x1 + cell, y2, listTop, bottom, 0x33FFFFFF);
-			}
-			c.hitClipped(x1, y1, x1 + cell, y2, listTop, bottom, () -> {
-				Transport.sendGif(peer, peerName, r.url());
-				mode = Mode.THREAD;
-				scroll = 0;
+		double gap = 2, cell = (Ctx.W - gap * 2) / 3;
+		maxScroll = Math.max(0, ((photos.size() + 2) / 3) * (cell + gap) - (bottom - top));
+		c.clipRect(0, top, Ctx.W, bottom - top);
+		for (int i = 0; i < photos.size(); i++) {
+			PhotoStore.Photo p = photos.get(i);
+			double px = (i % 3) * (cell + gap), py = top + (i / 3) * (cell + gap) - scroll;
+			if (py + cell < top || py > bottom) continue;
+			BufferedImage t = PhotoStore.thumb(p);
+			if (t != null) c.cover(t, px, py, cell, cell, 0);
+			else c.fill(px, py, cell, cell, 0xFFE3E3E8);
+			x.hitIn(px, py, cell, cell, top, bottom, () -> {
+				BufferedImage full = PhotoStore.preview(p);
+				if (full != null) {
+					Transport.sendPhoto(peer, peerName, full);
+					sheet = Sheet.NONE;
+					scroll = 0;
+				}
 			}, null);
 		}
+		c.unclip();
+	}
+
+	private void actions(Ctx x, Convo cv) {
+		Canvas c = x.c;
+		Msg m = MessageStore.find(cv, actionFor);
+		if (m == null || m.deleted) {
+			sheet = Sheet.NONE;
+			return;
+		}
+		dim(x);
+		boolean canEdit = m.gif == null && m.photo == null;
+		double w = 250, rowH = 48, h = rowH * (canEdit ? 3 : 2), mx = Ctx.W - w - 16, my = Ctx.H / 2 - h / 2;
+		c.rrect(mx, my, w, h, 14, 0xF7F7F7FA);
+		String[] labels = canEdit ? new String[]{"Edit", "Undo Send", "Copy"} : new String[]{"Undo Send", "Cancel"};
+		for (int i = 0; i < labels.length; i++) {
+			double ry = my + i * rowH;
+			if (x.hover(mx, ry, w, rowH)) c.fill(mx, ry, w, rowH, 0x10000000);
+			boolean danger = labels[i].equals("Undo Send");
+			c.text(labels[i], mx + 18, ry + 14, 17, Canvas.REGULAR, danger ? AppUi.RED : AppUi.TEXT);
+			if (i < labels.length - 1) c.fill(mx, ry + rowH - 0.6, w, 0.6, 0xFFD1D1D6);
+			String label = labels[i];
+			x.hit(mx, ry, w, rowH, () -> {
+				switch (label) {
+					case "Edit" -> {
+						editing = m.id;
+						x.os.setField("edit:" + m.id, m.text);
+					}
+					case "Undo Send" -> {
+						Transport.delete(peer, peerName, m);
+						Notifications.toast("Message unsent");
+					}
+					case "Copy" -> net.minecraft.client.Minecraft.getInstance().keyboardHandler.setClipboard(m.text);
+					default -> {
+					}
+				}
+				sheet = Sheet.NONE;
+			});
+		}
+	}
+
+	private void photoView(Ctx x) {
+		Canvas c = x.c;
+		c.fill(0, 0, Ctx.W, Ctx.H, 0xFF000000);
+		BufferedImage img = viewing == null ? null : PHOTO_CACHE.get(viewing);
+		if (img != null) c.fit(img, 0, 120, Ctx.W, Ctx.H - 240, 0);
+		AppUi.backButton(x, null, 0xFFFFFFFF, () -> sheet = Sheet.NONE);
+		x.hit(0, 100, Ctx.W, Ctx.H - 100, () -> sheet = Sheet.NONE);
 	}
 }

@@ -1,0 +1,210 @@
+package dev.marsphone.msg;
+
+import dev.marsphone.core.PhoneController;
+import dev.marsphone.msg.MessageStore.Call;
+import dev.marsphone.ui.Notifications;
+import net.minecraft.sounds.SoundEvents;
+
+import java.util.UUID;
+
+/**
+ * FaceTime calls between two Mars Phone players, signalled over the hidden /msg transport:
+ *   C offer -> (K accept | N decline) -> X end, U status (muted / camera on / front camera).
+ * A call that isn't answered in 30 s is a missed call for them and "No Answer" for you.
+ *
+ * Note: /msg carries only ~150 bytes/s, far too little for real video or voice, so without a server mod
+ * the call shows the other player as their live skin, with their mute/camera state. Your own camera feed
+ * (front = selfie view, back = what you see) is real and shown picture-in-picture.
+ */
+public final class CallManager {
+	public enum State { IDLE, OUTGOING, INCOMING, ACTIVE }
+
+	private static final long RING_TIMEOUT = 30_000;
+
+	private static State state = State.IDLE;
+	private static UUID peer;
+	private static String peerName, callId;
+	private static long startedAt, connectedAt;
+	private static boolean incoming;
+	public static boolean muted, speaker = true, cameraOn = true, front = true;
+	public static boolean remoteMuted, remoteCamera = true;
+	private static int ticks;
+	private static long endedAt;
+	private static String endedText;
+
+	private CallManager() {}
+
+	public static State state() {
+		return state;
+	}
+
+	public static boolean inCall() {
+		return state != State.IDLE;
+	}
+
+	public static UUID peer() {
+		return peer;
+	}
+
+	public static String peerName() {
+		return peerName;
+	}
+
+	/** "00:42" once connected. */
+	public static String timer() {
+		long s = state == State.ACTIVE ? (System.currentTimeMillis() - connectedAt) / 1000 : 0;
+		return String.format("%02d:%02d", s / 60, s % 60);
+	}
+
+	/** Short text shown after a call ends ("Call Ended", "Declined", ...), for 2 s. */
+	public static String endedText() {
+		return System.currentTimeMillis() - endedAt < 2000 ? endedText : null;
+	}
+
+	public static void start(UUID to, String name) {
+		if (state != State.IDLE) return;
+		peer = to;
+		peerName = name;
+		callId = MessageStore.newId();
+		state = State.OUTGOING;
+		incoming = false;
+		startedAt = System.currentTimeMillis();
+		muted = false;
+		cameraOn = true;
+		front = true;
+		Transport.call(to, name, "C", callId, "video");
+		PhoneController.OS.open("facetime");
+	}
+
+	public static void accept() {
+		if (state != State.INCOMING) return;
+		Transport.call(peer, peerName, "K", callId, "");
+		connect();
+	}
+
+	public static void decline() {
+		if (state != State.INCOMING) return;
+		Transport.call(peer, peerName, "N", callId, "");
+		finish("declined", "Declined");
+	}
+
+	public static void end() {
+		if (state == State.IDLE) return;
+		if (state == State.INCOMING) {
+			decline();
+			return;
+		}
+		Transport.call(peer, peerName, "X", callId, "");
+		finish(state == State.OUTGOING ? "cancelled" : "answered", "Call Ended");
+	}
+
+	public static void toggleMute() {
+		muted = !muted;
+		sendStatus();
+	}
+
+	public static void toggleCamera() {
+		cameraOn = !cameraOn;
+		sendStatus();
+	}
+
+	public static void flip() {
+		front = !front;
+		sendStatus();
+	}
+
+	private static void sendStatus() {
+		if (state == State.ACTIVE) Transport.call(peer, peerName, "U", callId, (muted ? "m1" : "m0") + (cameraOn ? "c1" : "c0"));
+	}
+
+	private static void connect() {
+		state = State.ACTIVE;
+		connectedAt = System.currentTimeMillis();
+		Notifications.play(SoundEvents.NOTE_BLOCK_CHIME, 1.4f);
+		PhoneController.OS.open("facetime");
+	}
+
+	private static void finish(String result, String text) {
+		Call c = new Call();
+		c.peer = peer;
+		c.name = peerName;
+		c.incoming = incoming;
+		c.result = result;
+		c.time = startedAt;
+		c.seconds = state == State.ACTIVE ? (int) ((System.currentTimeMillis() - connectedAt) / 1000) : 0;
+		MessageStore.addCall(c);
+		state = State.IDLE;
+		endedAt = System.currentTimeMillis();
+		endedText = text;
+		remoteMuted = false;
+		remoteCamera = true;
+		Notifications.play(SoundEvents.NOTE_BLOCK_BASS, 0.7f);
+	}
+
+	/** Incoming signal from the transport (sender verified by the server). */
+	static void onSignal(UUID from, String name, String op, String id, String data) {
+		switch (op) {
+			case "C" -> {
+				if (state != State.IDLE) {
+					Transport.call(from, name, "N", id, "busy"); // already in a call
+					return;
+				}
+				peer = from;
+				peerName = name;
+				callId = id;
+				incoming = true;
+				state = State.INCOMING;
+				startedAt = System.currentTimeMillis();
+				muted = false;
+				cameraOn = true;
+				front = true;
+				PhoneController.OS.open("facetime");
+				Notifications.post(from, name, "Incoming FaceTime Video", null);
+			}
+			case "K" -> {
+				if (state == State.OUTGOING && from.equals(peer) && id.equals(callId)) connect();
+			}
+			case "N" -> {
+				if (state == State.OUTGOING && from.equals(peer) && id.equals(callId)) {
+					finish("declined", "busy".equals(data) ? "Busy" : "Declined");
+				}
+			}
+			case "X" -> {
+				if (state != State.IDLE && from.equals(peer) && id.equals(callId)) {
+					finish(state == State.INCOMING ? "missed" : "answered", "Call Ended");
+				}
+			}
+			case "U" -> {
+				if (state == State.ACTIVE && from.equals(peer)) {
+					remoteMuted = data.contains("m1");
+					remoteCamera = !data.contains("c0");
+				}
+			}
+			default -> {
+			}
+		}
+	}
+
+	/** Every client tick: ringtones and timeouts. */
+	public static void tick() {
+		ticks++;
+		if (state == State.INCOMING) {
+			if (ticks % 6 == 0) {
+				int step = (ticks / 6) % 10;
+				float[] melody = {1.0f, 1.26f, 1.5f, 1.26f};
+				if (step < 4) Notifications.play(SoundEvents.NOTE_BLOCK_BELL, melody[step]);
+			}
+			if (System.currentTimeMillis() - startedAt > RING_TIMEOUT + 5000) finish("missed", "Missed Call");
+		} else if (state == State.OUTGOING) {
+			if (ticks % 50 == 0) Notifications.play(SoundEvents.NOTE_BLOCK_BIT, 0.8f);
+			if (System.currentTimeMillis() - startedAt > RING_TIMEOUT) {
+				Transport.call(peer, peerName, "X", callId, "");
+				finish("no answer", "No Answer");
+			}
+		}
+	}
+
+	public static void reset() {
+		if (state != State.IDLE) finish(state == State.INCOMING ? "missed" : "answered", "Call Ended");
+	}
+}

@@ -2,12 +2,15 @@ package dev.marsphone;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.marsphone.apps.AppRegistry;
-import dev.marsphone.camera.PhotoCapture;
+import dev.marsphone.apps.PhoneApp;
 import dev.marsphone.config.MarsConfig;
 import dev.marsphone.core.PhoneController;
+import dev.marsphone.core.PhoneView;
 import dev.marsphone.gif.GifCache;
+import dev.marsphone.msg.CallManager;
 import dev.marsphone.msg.MessageStore;
 import dev.marsphone.msg.Transport;
+import dev.marsphone.render.Selfie;
 import dev.marsphone.ui.PhoneHud;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -23,14 +26,17 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Mars Phone, client entrypoint. Wires the pieces together:
- *   core/     PhoneController: the K / Esc state machine (CLOSED, FOCUS, HELD, CORNER)
- *   render/   HeldPhone + mixins: the 3D phone in the off hand, first and third person, shield yield
- *   ui/       PhoneOS shell, PhoneScreen (focus), PhoneHud (corner + banners), drawing helpers
- *   apps/     the apps (PhoneApp interface + AppRegistry) — add new apps here
- *   camera/   full-resolution capture and the photo library
- *   msg/      contacts, conversations and the /msg transport (no server mod needed)
- *   gif/      GIF download, decoding and search
+ * Mars Phone, client entrypoint.
+ *   core/    PhoneController: K / Esc state machine (CLOSED, FOCUS, HELD, CORNER)
+ *   render/  PhoneRenderer (3D phone + live screen in the hand pass), ScreenTexture, WorldFeed (camera),
+ *            Selfie (front camera), HeldPhone (off-hand stack, shield priority)
+ *   mixin/   hand renderer, game renderer, third-person arm item
+ *   ui/      PhoneOS (shell, home, status bar, notifications), Canvas (Java2D), PhoneScreen (focus input),
+ *            PhoneHud (in-game notification), Skins, Icons, Fonts
+ *   apps/    Messages, FaceTime, Camera, Photos, Contacts, Clock, Settings (PhoneApp + AppRegistry)
+ *   camera/  full-resolution capture + photo library
+ *   msg/     contacts/chats/calls store, /msg transport, call signalling, photo codec
+ *   gif/     GIF download/decoding/search
  */
 public class MarsPhoneClient implements ClientModInitializer {
 	public static final String MOD_ID = "marsphone";
@@ -43,10 +49,10 @@ public class MarsPhoneClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
+		System.setProperty("java.awt.headless", "true");
 		MarsConfig.load();
 		AppRegistry.registerDefaults();
 
-		// 26.2 uses InputConstants.Type.KEYSYM for keyboard keys
 		toggleKey = KeyMappingHelper.registerKeyMapping(
 			new KeyMapping("key.marsphone.toggle", InputConstants.Type.KEYSYM, InputConstants.KEY_K, CATEGORY));
 		awayKey = KeyMappingHelper.registerKeyMapping(
@@ -54,11 +60,13 @@ public class MarsPhoneClient implements ClientModInitializer {
 
 		Transport.register();
 		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
-			Identifier.fromNamespaceAndPath(MOD_ID, "phone"), PhoneHud::render);
+			Identifier.fromNamespaceAndPath(MOD_ID, "notification"), PhoneHud::render);
 
 		ClientTickEvents.END_CLIENT_TICK.register(MarsPhoneClient::tick);
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> MessageStore.load(serverKey(client)));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+			CallManager.reset();
+			Selfie.set(false);
 			MessageStore.save();
 			Transport.reset();
 			PhoneController.reset();
@@ -76,7 +84,6 @@ public class MarsPhoneClient implements ClientModInitializer {
 
 	private static void tick(Minecraft mc) {
 		ticks++;
-		// K / put-away keys while no screen is open (inside the phone screen, PhoneScreen handles them)
 		while (toggleKey.consumeClick()) {
 			if (mc.gui.screen() == null && mc.player != null) PhoneController.onToggleKey();
 		}
@@ -84,8 +91,14 @@ public class MarsPhoneClient implements ClientModInitializer {
 			if (mc.gui.screen() == null) PhoneController.putAway();
 		}
 		PhoneController.tick(mc);
-		PhotoCapture.tick(mc);
+		CallManager.tick();
 		Transport.tick(mc);
+
+		// front camera: only while the phone is out, in first-person hand view, and the open app wants it
+		PhoneApp app = PhoneController.OS.app();
+		boolean selfie = mc.player != null && PhoneController.view() != PhoneView.CLOSED && app != null && app.wantsSelfie();
+		Selfie.tick(selfie);
+
 		if (ticks % 100 == 0) MessageStore.saveIfDirty();
 	}
 }

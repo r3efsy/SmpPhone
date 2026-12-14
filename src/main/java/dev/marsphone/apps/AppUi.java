@@ -1,86 +1,81 @@
 package dev.marsphone.apps;
 
-import dev.marsphone.ui.AppContext;
-import dev.marsphone.ui.Gfx;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import dev.marsphone.ui.Canvas;
+import dev.marsphone.ui.Ctx;
 
-/** Shared bits of app UI: headers, buttons, clipped fills. */
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
+
+/** Shared iOS-style pieces: navigation bars, large titles, list rows, switches, time formats. */
 public final class AppUi {
-	public static final int HEADER_H = 22;
+	public static final int BLUE = 0xFF007AFF, GREEN = 0xFF34C759, RED = 0xFFFF3B30, GRAY = 0xFF8E8E93;
+	public static final int BG = 0xFFF2F2F7, CARD = 0xFFFFFFFF, SEP = 0xFFE5E5EA, TEXT = 0xFF000000;
+	private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.US).withZone(ZoneId.systemDefault());
 
 	private AppUi() {}
 
-	/** iOS-style header: optional back chevron, centered title, optional right button. Returns the y below it. */
-	public static int header(AppContext c, String title, Runnable back, String rightIcon, Runnable right) {
-		GuiGraphicsExtractor g = c.g;
-		int y = c.y;
-		g.fill(c.x, y, c.right(), y + HEADER_H, Gfx.alpha(c.os.app() == null ? Gfx.BG : c.os.app().background(), 0.96f));
-		g.fill(c.x, y + HEADER_H - 1, c.right(), y + HEADER_H, Gfx.SEP);
-		Gfx.boldCenter(g, Gfx.trim(title, c.w - 60), c.cx(), y + 7, Gfx.TEXT);
-		if (back != null) {
-			boolean hover = c.hover(c.x, y, c.x + 28, y + HEADER_H);
-			Gfx.icon(g, "back", c.x + 10, y + 11, 1, hover ? 0xFF3395FF : Gfx.BLUE);
-			c.hit(c.x, y, c.x + 28, y + HEADER_H, back);
-		}
-		if (right != null) {
-			boolean hover = c.hover(c.right() - 26, y, c.right(), y + HEADER_H);
-			Gfx.icon(g, rightIcon, c.right() - 12, y + 11, 1, hover ? 0xFF3395FF : Gfx.BLUE);
-			c.hit(c.right() - 26, y, c.right(), y + HEADER_H, right);
-		}
-		return y + HEADER_H;
+	/** Large title (y = top of the title). */
+	public static void largeTitle(Ctx x, String title, double y) {
+		x.c.text(title, 20, y, 33, Canvas.BOLD, TEXT);
 	}
 
-	/** Large left-aligned title (list screens). Returns the y below it. */
-	public static int bigTitle(AppContext c, String title, String rightIcon, Runnable right) {
-		c.g.pose().pushMatrix();
-		c.g.pose().translate(c.x + 10, c.y + 5);
-		c.g.pose().scale(1.6f, 1.6f);
-		Gfx.bold(c.g, title, 0, 0, Gfx.TEXT);
-		c.g.pose().popMatrix();
-		if (right != null) {
-			int bx = c.right() - 22, by = c.y + 4;
-			boolean hover = c.hover(bx, by, bx + 16, by + 16);
-			Gfx.circle(c.g, bx + 8, by + 8, 8, hover ? 0xFFD6E8FF : 0xFFE5F0FF);
-			Gfx.icon(c.g, rightIcon, bx + 8, by + 8, 1, Gfx.BLUE);
-			c.hit(bx, by, bx + 16, by + 16, right);
-		}
-		return c.y + 24;
+	/** Back chevron + label at the top left; returns nothing, registers the tap. */
+	public static void backButton(Ctx x, String label, int color, Runnable action) {
+		Canvas c = x.c;
+		boolean hover = x.hover(6, 52, 120, 40);
+		int col = hover ? 0xFF4DA2FF : color;
+		c.iconC("g_back", 22, 72, 20, col);
+		if (label != null) c.text(label, 34, 62, 17, Canvas.REGULAR, col);
+		x.hit(6, 52, 120, 40, action);
 	}
 
-	/** Rounded pill button. */
-	public static void button(AppContext c, int x1, int y1, int x2, int y2, String label, int bg, int fg, Runnable action) {
-		boolean hover = c.hover(x1, y1, x2, y2);
-		Gfx.rrect(c.g, x1, y1, x2, y2, (y2 - y1) / 2, hover ? darker(bg) : bg);
-		Gfx.center(c.g, label, (x1 + x2) / 2, (y1 + y2) / 2 - 4, fg);
-		if (action != null) c.hit(x1, y1, x2, y2, action);
+	/** Round icon button. */
+	public static void iconButton(Ctx x, String glyph, double cx, double cy, double size, int color, Runnable action) {
+		boolean hover = x.hover(cx - size, cy - size, size * 2, size * 2);
+		x.c.iconC(glyph, cx, cy, size, hover ? 0xFF4DA2FF : color);
+		x.hit(cx - size, cy - size, size * 2, size * 2, action);
 	}
 
-	public static int darker(int color) {
-		int a = color >>> 24, r = (color >> 16) & 0xFF, g = (color >> 8) & 0xFF, b = color & 0xFF;
-		return a << 24 | (r * 85 / 100) << 16 | (g * 85 / 100) << 8 | (b * 85 / 100);
+	public static void pill(Ctx x, double cx, double y, String label, int bg, int fg, Runnable action) {
+		Canvas c = x.c;
+		double w = c.width(label, 16, Canvas.SEMIBOLD) + 40;
+		boolean hover = x.hover(cx - w / 2, y, w, 44);
+		c.rrect(cx - w / 2, y, w, 44, 22, hover ? Canvas.mix(bg, 0xFF000000, 0.12f) : bg);
+		c.textC(label, cx, y + 13, 16, Canvas.SEMIBOLD, fg);
+		x.hit(cx - w / 2, y, w, 44, action);
 	}
 
-	/** fill() clipped vertically to top..bottom. */
-	public static void fillClip(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int top, int bottom, int color) {
-		int a = Math.max(y1, top), b = Math.min(y2, bottom);
-		if (b > a) g.fill(x1, a, x2, b, color);
+	public static void toggle(Canvas c, double x, double y, boolean on) {
+		c.rrect(x, y, 51, 31, 15.5, on ? GREEN : 0xFFE9E9EA);
+		c.circle(on ? x + 35.5 : x + 15.5, y + 15.5, 13.5, 0xFFFFFFFF);
 	}
 
-	/** Rounded rect that is drawn square-cut when it pokes out of top..bottom. */
-	public static void rrectClip(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int r, int top, int bottom, int color) {
-		if (y1 >= top && y2 <= bottom) Gfx.rrect(g, x1, y1, x2, y2, r, color);
-		else fillClip(g, x1, y1, x2, y2, top, bottom, color);
+	public static String time(long millis) {
+		return TIME.format(Instant.ofEpochMilli(millis));
 	}
 
-	/** Text only if its line is fully inside top..bottom. */
-	public static void textClip(GuiGraphicsExtractor g, String s, int x, int y, int top, int bottom, int color) {
-		if (y >= top && y + 9 <= bottom) Gfx.text(g, s, x, y, color);
+	/** iOS list style: time today, "Yesterday", weekday or date. */
+	public static String when(long millis) {
+		LocalDate d = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate();
+		LocalDate today = LocalDate.now();
+		if (d.equals(today)) return time(millis);
+		if (d.equals(today.minusDays(1))) return "Yesterday";
+		if (d.isAfter(today.minusDays(7))) return d.getDayOfWeek().getDisplayName(java.time.format.TextStyle.FULL, Locale.US);
+		return d.format(DateTimeFormatter.ofPattern("d/M/yy"));
 	}
 
-	/** Gray shimmer box shown while an image loads. */
-	public static void loading(GuiGraphicsExtractor g, int x1, int y1, int x2, int y2, int top, int bottom) {
-		float t = (System.currentTimeMillis() % 1200) / 1200f;
-		int shade = 0xFFD9D9DE + (int) (Math.abs(t - 0.5f) * 30) * 0x010101;
-		fillClip(g, x1, y1, x2, y2, top, bottom, shade);
+	public static String ago(long millis) {
+		long s = (System.currentTimeMillis() - millis) / 1000;
+		if (s < 60) return "now";
+		if (s < 3600) return (s / 60) + "m ago";
+		if (s < 86400) return (s / 3600) + "h ago";
+		return (s / 86400) + "d ago";
+	}
+
+	public static double clamp(double v, double lo, double hi) {
+		return Math.max(lo, Math.min(hi, v));
 	}
 }

@@ -11,16 +11,21 @@ import net.minecraft.core.Holder;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
-/** Banners (new message) and toasts (short status pills), shown on the phone and on the HUD. */
+/**
+ * Banners (top of the phone + the dark HUD notification in the top-left of the game), toasts, and the
+ * history shown in Notification Center (tap the clock in the status bar).
+ */
 public final class Notifications {
 	public record Banner(UUID from, String title, String text, long at) {}
 
-	public static final long BANNER_MS = 4500;
-	public static final long TOAST_MS = 2200;
+	public static final long BANNER_MS = 4500, TOAST_MS = 2200;
 
 	private static Banner banner;
+	private static final List<Banner> HISTORY = new ArrayList<>();
 	private static String toast;
 	private static long toastAt;
 
@@ -33,6 +38,14 @@ public final class Notifications {
 
 	public static void dismissBanner() {
 		banner = null;
+	}
+
+	public static List<Banner> history() {
+		return HISTORY;
+	}
+
+	public static void clearHistory() {
+		HISTORY.clear();
 	}
 
 	public static String toast() {
@@ -50,20 +63,22 @@ public final class Notifications {
 	}
 
 	public static void post(UUID from, String title, String text, Holder<SoundEvent> sound) {
-		if (MarsConfig.get().banners) banner = new Banner(from, title, text, System.currentTimeMillis());
+		Banner b = new Banner(from, title, text, System.currentTimeMillis());
+		HISTORY.add(0, b);
+		while (HISTORY.size() > 40) HISTORY.remove(HISTORY.size() - 1);
+		if (MarsConfig.get().banners) banner = b;
 		if (sound != null) play(sound, 1.8f);
 	}
 
-	/** A message arrived: if you're reading that chat, mark it read; otherwise show a banner. */
+	/** New message: if you're reading that chat in focus, it's read right away; otherwise a banner. */
 	public static void onIncoming(UUID from, String name, MessageStore.Msg m) {
-		MessageStore.Convo c = MessageStore.existingConvo(from);
 		boolean reading = PhoneController.view() == PhoneView.FOCUS && MessagesApp.isReading(from);
-		if (reading && c != null) {
-			c.unread = 0;
+		if (reading) {
+			MessagesApp.markRead(from, name);
 			play(SoundEvents.NOTE_BLOCK_HAT, 1.6f);
 			return;
 		}
-		post(from, name, m.gif != null ? "GIF" : m.text, SoundEvents.NOTE_BLOCK_PLING);
+		post(from, name, m.gif != null ? "GIF" : m.photo != null ? "📷 Photo" : m.text, SoundEvents.NOTE_BLOCK_PLING);
 	}
 
 	public static void play(Holder<SoundEvent> sound, float pitch) {
@@ -71,6 +86,6 @@ public final class Notifications {
 	}
 
 	public static void click() {
-		play(SoundEvents.UI_BUTTON_CLICK, 1.6f);
+		play(SoundEvents.UI_BUTTON_CLICK, 1.7f);
 	}
 }

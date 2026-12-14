@@ -3,143 +3,161 @@ package dev.marsphone.apps;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.marsphone.camera.PhotoCapture;
 import dev.marsphone.camera.PhotoStore;
-import dev.marsphone.config.MarsConfig;
-import dev.marsphone.ui.AppContext;
-import dev.marsphone.ui.Gfx;
+import dev.marsphone.render.WorldFeed;
+import dev.marsphone.ui.Canvas;
+import dev.marsphone.ui.Ctx;
 import dev.marsphone.ui.PhoneOS;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.resources.Identifier;
+
+import java.awt.image.BufferedImage;
 
 /**
- * Camera. In focus mode it becomes a full-window viewfinder: what you see through it is exactly what
- * gets saved, at the game's real resolution. Right-drag to aim, WASD to move, click the shutter or
- * press Enter. Crop modes (full / portrait 3:4 / square) dim the parts that will be cut off.
- * In the corner view it shows a compact camera screen with your latest shot.
+ * Camera, inside the phone like a real one: live viewfinder (what the camera sees, ~20 fps),
+ * PHOTO / SELFIE modes (selfie = front camera), digital zoom 1x-5x, 3:4 / 16:9 / 1:1, grid,
+ * self-timer, flip button, last-photo thumbnail. Photos are saved at the game's real resolution,
+ * cropped exactly like the viewfinder. Shutter: click it or press Enter. Right-drag aims while focused.
  */
 public final class CameraApp implements PhoneApp {
+	private static final float[] ZOOMS = {1f, 2f, 3f, 5f};
+	private static final String[] ASPECTS = {"3:4", "16:9", "1:1"};
+	private static final int[] TIMERS = {0, 3, 10};
+
+	private boolean selfie, grid, flash;
+	private int zoom, aspect, timer;
+	private long countdownStart;
+
 	@Override public String id() { return "camera"; }
 	@Override public String name() { return "Camera"; }
-	@Override public int color() { return 0xFF3A3A3C; }
-	@Override public String icon() { return "camera"; }
-	@Override public boolean lightBackground() { return false; }
-	@Override public int background() { return Gfx.BLACK; }
-	@Override public boolean fullscreen() { return true; }
-	@Override public boolean dragToLook() { return true; }
+	@Override public String icon() { return "app_camera"; }
+	@Override public boolean darkStatusText() { return false; }
+	@Override public boolean wantsSelfie() { return selfie; }
+
+	@Override
+	public void onClose(PhoneOS os) {
+		countdownStart = 0;
+	}
 
 	@Override
 	public boolean keyPressed(int key) {
 		if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
-			PhotoCapture.request();
+			shutter();
 			return true;
 		}
 		return false;
 	}
 
-	/** Compact camera screen (corner view). */
-	@Override
-	public void render(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
-		int vfBottom = c.bottom() - 44;
-		PhotoStore.Photo last = PhotoStore.latest();
-		Identifier tex = last == null ? null : PhotoStore.thumb(last);
-		if (tex != null) Gfx.imageCover(g, tex, last.thumbW, last.thumbH, c.x, c.y + 14, c.right(), vfBottom, c.y, vfBottom);
-		else g.fillGradient(c.x, c.y + 14, c.right(), vfBottom, 0xFF2C3E50, 0xFF1B2631);
-		Gfx.center(g, "PHOTO", c.cx(), c.y + 3, 0xFFFFCC00);
-		Gfx.ring(g, c.cx(), vfBottom + 22, 15, 3, Gfx.WHITE, Gfx.BLACK);
-		Gfx.circle(g, c.cx(), vfBottom + 22, 11, Gfx.WHITE);
-	}
-
-	/** Full-window viewfinder (focus mode). */
-	@Override
-	public void renderFullscreen(AppContext c) {
-		GuiGraphicsExtractor g = c.g;
-		int w = c.w, h = c.h;
-		String crop = MarsConfig.get().photoCrop;
-
-		// crop area in GUI units, matching how PhotoCapture crops the real framebuffer
-		int cw = w, ch = h;
-		if ("portrait".equals(crop)) cw = Math.min(w, h * 3 / 4);
-		else if ("square".equals(crop)) cw = ch = Math.min(w, h);
-		int cx1 = (w - cw) / 2, cy1 = (h - ch) / 2, cx2 = cx1 + cw, cy2 = cy1 + ch;
-		int shade = 0x99000000;
-		g.fill(0, 0, w, cy1, shade);
-		g.fill(0, cy2, w, h, shade);
-		g.fill(0, cy1, cx1, cy2, shade);
-		g.fill(cx2, cy1, w, cy2, shade);
-		// rule of thirds
-		int grid = 0x40FFFFFF;
-		for (int i = 1; i < 3; i++) {
-			g.fill(cx1 + cw * i / 3, cy1, cx1 + cw * i / 3 + 1, cy2, grid);
-			g.fill(cx1, cy1 + ch * i / 3, cx2, cy1 + ch * i / 3 + 1, grid);
-		}
-		// focus brackets in the middle
-		int mx = w / 2, my = h / 2, b = 14;
-		int y0 = my - b, y1 = my + b, x0 = mx - b, x1 = mx + b;
-		int yel = 0xFFFFCC00;
-		g.fill(x0, y0, x0 + 5, y0 + 1, yel); g.fill(x0, y0, x0 + 1, y0 + 5, yel);
-		g.fill(x1 - 5, y0, x1, y0 + 1, yel); g.fill(x1 - 1, y0, x1, y0 + 5, yel);
-		g.fill(x0, y1 - 1, x0 + 5, y1, yel); g.fill(x0, y1 - 5, x0 + 1, y1, yel);
-		g.fill(x1 - 5, y1 - 1, x1, y1, yel); g.fill(x1 - 1, y1 - 5, x1, y1, yel);
-
-		// top bar: mode, crop chip, resolution
-		g.fill(0, 0, w, 20, 0xAA000000);
-		var window = Minecraft.getInstance().getWindow();
-		int fw = window.getWidth(), fh = window.getHeight();
-		int pw = fw, ph = fh;
-		if ("portrait".equals(crop)) pw = Math.min(fw, fh * 3 / 4);
-		else if ("square".equals(crop)) pw = ph = Math.min(fw, fh);
-		Gfx.text(g, pw + " × " + ph, 8, 6, 0xFFDDDDDD);
-		String label = "full".equals(crop) ? "FULL" : "portrait".equals(crop) ? "3:4" : "1:1";
-		int chipW = Gfx.width(label) + 14;
-		int chipX = w / 2 - chipW / 2;
-		boolean chipHover = c.hover(chipX, 3, chipX + chipW, 17);
-		Gfx.rrect(g, chipX, 3, chipX + chipW, 17, 7, chipHover ? 0xFF555555 : 0xFF333333);
-		Gfx.center(g, label, w / 2, 6, yel);
-		c.hit(chipX, 3, chipX + chipW, 17, CameraApp::cycleCrop);
-		String hint = "Right-drag: aim · WASD: move · Enter: shoot";
-		Gfx.text(g, hint, w - 8 - Gfx.width(hint), 6, 0xFFAAAAAA);
-
-		// bottom bar: last photo, shutter, done
-		int barTop = h - 50;
-		g.fill(0, barTop, w, h, 0xAA000000);
-		int sx = w / 2, sy = barTop + 25;
-		boolean shutterHover = c.hover(sx - 18, sy - 18, sx + 18, sy + 18);
-		Gfx.ring(g, sx, sy, 18, 3, Gfx.WHITE, 0x00000000);
-		Gfx.circle(g, sx, sy, 18, Gfx.WHITE);
-		Gfx.circle(g, sx, sy, 15, 0xFF000000);
-		Gfx.circle(g, sx, sy, 13, shutterHover ? 0xFFDDDDDD : Gfx.WHITE);
-		c.hit(sx - 18, sy - 18, sx + 18, sy + 18, PhotoCapture::request);
-
-		PhotoStore.Photo last = PhotoStore.latest();
-		int tx = 24, ty = sy - 15;
-		if (last != null) {
-			Identifier tex = PhotoStore.thumb(last);
-			if (tex != null) Gfx.imageCover(g, tex, last.thumbW, last.thumbH, tx, ty, tx + 30, ty + 30, 0, h);
-			else g.fill(tx, ty, tx + 30, ty + 30, 0xFF333333);
-			c.hit(tx, ty, tx + 30, ty + 30, () -> PhotosApp.openLatest(c.os));
-		} else {
-			g.fill(tx, ty, tx + 30, ty + 30, 0xFF222222);
-		}
-		String done = "Done";
-		int dx = w - 24 - Gfx.width(done);
-		boolean doneHover = c.hover(dx - 6, sy - 10, w - 18, sy + 10);
-		Gfx.bold(g, done, dx, sy - 4, doneHover ? 0xFFFFE066 : yel);
-		c.hit(dx - 6, sy - 10, w - 18, sy + 10, c.os::home);
-	}
-
-	static void cycleCrop() {
-		MarsConfig cfg = MarsConfig.get();
-		cfg.photoCrop = switch (cfg.photoCrop) {
-			case "full" -> "portrait";
-			case "portrait" -> "square";
-			default -> "full";
+	private float aspectValue() {
+		return switch (aspect) {
+			case 1 -> 16f / 9f;
+			case 2 -> 1f;
+			default -> 3f / 4f;
 		};
-		MarsConfig.save();
+	}
+
+	private void shutter() {
+		if (TIMERS[timer] > 0) {
+			if (countdownStart == 0) countdownStart = System.currentTimeMillis();
+			return;
+		}
+		PhotoCapture.request(aspectValue(), ZOOMS[zoom]);
 	}
 
 	@Override
-	public boolean back(PhoneOS os) {
-		return false;
+	public void render(Ctx x) {
+		Canvas c = x.c;
+		c.fill(0, 0, Ctx.W, Ctx.H, 0xFF000000);
+
+		// self-timer
+		if (countdownStart != 0) {
+			long left = TIMERS[timer] * 1000L - (System.currentTimeMillis() - countdownStart);
+			if (left <= 0) {
+				countdownStart = 0;
+				PhotoCapture.request(aspectValue(), ZOOMS[zoom]);
+			}
+		}
+
+		// top bar
+		topIcon(x, "g_flash_off", 34, flash ? 0xFFFFD60A : 0xFFFFFFFF, () -> flash = !flash);
+		topIcon(x, "g_timer", Ctx.W - 118, timer > 0 ? 0xFFFFD60A : 0xFFFFFFFF, () -> timer = (timer + 1) % TIMERS.length);
+		if (timer > 0) c.text(TIMERS[timer] + "s", Ctx.W - 104, 86, 11, Canvas.SEMIBOLD, 0xFFFFD60A);
+		topIcon(x, "g_aspect", Ctx.W - 76, 0xFFFFFFFF, () -> aspect = (aspect + 1) % ASPECTS.length);
+		c.text(ASPECTS[aspect], Ctx.W - 64, 86, 10, Canvas.SEMIBOLD, 0xFFFFFFFF);
+		topIcon(x, "g_grid", Ctx.W - 34, grid ? 0xFFFFD60A : 0xFFFFFFFF, () -> grid = !grid);
+
+		// viewfinder
+		double areaTop = 112, areaH = 520;
+		float a = aspectValue();
+		double vw = Ctx.W, vh = Math.min(areaH, vw / a);
+		double vy = areaTop + (areaH - vh) / 2;
+		BufferedImage feed = WorldFeed.request(a, ZOOMS[zoom], 420);
+		if (feed != null) c.image(feed, 0, vy, vw, vh);
+		else {
+			c.fill(0, vy, vw, vh, 0xFF141414);
+			c.textC("Camera works in first person", Ctx.W / 2, vy + vh / 2 - 8, 14, Canvas.MEDIUM, 0x99FFFFFF);
+		}
+		if (grid) {
+			for (int i = 1; i < 3; i++) {
+				c.fill(vw * i / 3, vy, 0.8, vh, 0x66FFFFFF);
+				c.fill(0, vy + vh * i / 3, vw, 0.8, 0x66FFFFFF);
+			}
+		}
+		if (countdownStart != 0) {
+			long left = TIMERS[timer] * 1000L - (System.currentTimeMillis() - countdownStart);
+			c.textC(String.valueOf(Math.max(1, (left + 999) / 1000)), Ctx.W / 2, vy + vh / 2 - 60, 110, Canvas.BOLD, 0xE6FFFFFF);
+		}
+
+		// zoom: big label + presets
+		double zy = vy + vh - 50;
+		c.rrect(Ctx.W / 2 - 92, zy, 184, 38, 19, 0x66000000);
+		for (int i = 0; i < ZOOMS.length; i++) {
+			double cx = Ctx.W / 2 - 69 + i * 46;
+			boolean sel = i == zoom;
+			c.circle(cx, zy + 19, sel ? 17 : 14, sel ? 0xB3000000 : 0x40000000);
+			String label = sel ? (int) ZOOMS[i] + "x" : String.valueOf((int) ZOOMS[i]);
+			c.textC(label, cx, zy + 12, sel ? 13 : 11.5f, Canvas.SEMIBOLD, sel ? 0xFFFFD60A : 0xFFFFFFFF);
+			int idx = i;
+			x.hit(cx - 22, zy, 44, 38, () -> zoom = idx);
+		}
+
+		// modes
+		double my = 650;
+		String[] modes = {"PHOTO", "SELFIE"};
+		double[] mx = {Ctx.W / 2 - 40, Ctx.W / 2 + 40};
+		if (selfie) {
+			mx[0] -= 80;
+			mx[1] -= 80;
+		}
+		for (int i = 0; i < modes.length; i++) {
+			boolean sel = (i == 1) == selfie;
+			c.textC(modes[i], mx[i] + (selfie ? 40 : 0), my, 14, Canvas.SEMIBOLD, sel ? 0xFFFFD60A : 0xFFFFFFFF);
+			boolean toSelfie = i == 1;
+			x.hit(mx[i] + (selfie ? 40 : 0) - 40, my - 8, 80, 34, () -> selfie = toSelfie);
+		}
+
+		// shutter row
+		double sy = 744;
+		boolean sh = x.hover(Ctx.W / 2 - 40, sy - 40, 80, 80);
+		c.ring(Ctx.W / 2, sy, 36, 5, 0xFFFFFFFF);
+		c.circle(Ctx.W / 2, sy, 30, sh ? 0xFFDDDDDD : 0xFFFFFFFF);
+		x.hit(Ctx.W / 2 - 42, sy - 42, 84, 84, this::shutter);
+
+		PhotoStore.Photo last = PhotoStore.latest();
+		BufferedImage thumb = last == null ? null : PhotoStore.thumb(last);
+		if (thumb != null) c.cover(thumb, 40, sy - 26, 52, 52, 8);
+		else c.rrect(40, sy - 26, 52, 52, 8, 0xFF1C1C1E);
+		c.rrectStroke(40, sy - 26, 52, 52, 8, 1.5, 0x66FFFFFF);
+		if (last != null) x.hit(40, sy - 26, 52, 52, () -> PhotosApp.openPhoto(x.os, last));
+
+		boolean fh = x.hover(Ctx.W - 90, sy - 26, 52, 52);
+		c.circle(Ctx.W - 64, sy, 26, fh ? 0x55FFFFFF : 0x33FFFFFF);
+		c.iconC("g_flip", Ctx.W - 64, sy, 28, 0xFFFFFFFF);
+		x.hit(Ctx.W - 92, sy - 28, 56, 56, () -> selfie = !selfie);
+
+		float f = PhotoCapture.flash();
+		if (f > 0) c.fill(0, 0, Ctx.W, Ctx.H, Canvas.withAlpha(0xFFFFFF, f * (flash ? 1f : 0.7f)));
+	}
+
+	private static void topIcon(Ctx x, String glyph, double cx, int color, Runnable action) {
+		x.c.iconC(glyph, cx, 80, 24, color);
+		x.hit(cx - 22, 58, 44, 44, action);
 	}
 }
