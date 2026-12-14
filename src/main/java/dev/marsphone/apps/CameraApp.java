@@ -88,7 +88,7 @@ public final class CameraApp implements PhoneApp {
 		float a = aspectValue();
 		double vw = Ctx.W, vh = Math.min(areaH, vw / a);
 		double vy = areaTop + (areaH - vh) / 2;
-		BufferedImage feed = WorldFeed.request(a, ZOOMS[zoom], 420);
+		BufferedImage feed = WorldFeed.request(a, ZOOMS[zoom], Math.round(Canvas.W * Canvas.SCALE)); // exact screen pixels
 		if (feed != null) c.image(feed, 0, vy, vw, vh);
 		else {
 			c.fill(0, vy, vw, vh, 0xFF141414);

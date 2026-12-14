@@ -348,14 +348,7 @@ public final class PhoneOS {
 
 	private void home(Ctx x) {
 		Canvas c = x.c;
-		// wallpaper: Martian dusk
-		c.gradient(0, 0, Canvas.W, Canvas.H, 0xFF120C26, 0xFF8E3A2A);
-		c.circle(Canvas.W + 40, Canvas.H + 60, 330, 0x40F08A4B);
-		c.circle(Canvas.W - 10, Canvas.H - 10, 230, 0xFFB94A2C);
-		for (int i = 0; i < 40; i++) {
-			double sx = (i * 97L % 390), sy = 60 + (i * 53L % 360);
-			c.circle(sx, sy, i % 5 == 0 ? 1.4 : 0.8, 0x99FFFFFF);
-		}
+		c.backdrop(wallpaper());
 
 		String[] grid = {"facetime", "contacts", "clock", "photos"};
 		String[] dock = {"camera", "messages", "settings"};
@@ -400,6 +393,25 @@ public final class PhoneOS {
 			if (a == null) continue;
 			appIcon(x, a, 12 + i * dcol + (dcol - icon) / 2, dy + (dh - icon) / 2, icon, false);
 		}
+	}
+
+	private static BufferedImage wallpaper;
+
+	/** Martian dusk wallpaper, drawn once. */
+	private static BufferedImage wallpaper() {
+		if (wallpaper != null) return wallpaper;
+		BufferedImage img = new BufferedImage(Canvas.PX_W, Canvas.PX_H, BufferedImage.TYPE_INT_ARGB);
+		Canvas c = new Canvas();
+		c.begin(img);
+		c.gradient(0, 0, Canvas.W, Canvas.H, 0xFF120C26, 0xFF8E3A2A);
+		c.circle(Canvas.W + 40, Canvas.H + 60, 330, 0x40F08A4B);
+		c.circle(Canvas.W - 10, Canvas.H - 10, 230, 0xFFB94A2C);
+		for (int i = 0; i < 40; i++) {
+			double sx = (i * 97L % 390), sy = 60 + (i * 53L % 360);
+			c.circle(sx, sy, i % 5 == 0 ? 1.4 : 0.8, 0x99FFFFFF);
+		}
+		c.end();
+		return wallpaper = img;
 	}
 
 	private void appIcon(Ctx x, PhoneApp a, double ix, double iy, double size, boolean label) {

@@ -222,10 +222,29 @@ public final class Canvas {
 
 	public void image(BufferedImage img, double x, double y, double w, double h) {
 		if (img == null || w <= 0 || h <= 0) return;
+		img = sized(img, w, h);
+		// fast path: image already has the exact pixel size -> straight copy, no resampling
+		java.awt.geom.AffineTransform cur = g.getTransform();
+		if (cur.getShearX() == 0 && cur.getShearY() == 0 && Math.abs(cur.getScaleX() - SCALE) < 1e-4 && Math.abs(cur.getScaleY() - SCALE) < 1e-4
+			&& Math.abs(img.getWidth() - w * SCALE) < 1.5 && Math.abs(img.getHeight() - h * SCALE) < 1.5) {
+			java.awt.geom.Point2D p = cur.transform(new java.awt.geom.Point2D.Double(x, y), null);
+			g.setTransform(new java.awt.geom.AffineTransform());
+			g.drawImage(img, (int) Math.round(p.getX()), (int) Math.round(p.getY()), null);
+			g.setTransform(cur);
+			return;
+		}
 		java.awt.geom.AffineTransform t = new java.awt.geom.AffineTransform();
 		t.translate(x, y);
 		t.scale(w / img.getWidth(), h / img.getHeight());
 		g.drawImage(img, t, null);
+	}
+
+	/** Copies a full-screen image 1:1 in device pixels (no resampling: fast). */
+	public void backdrop(BufferedImage img) {
+		java.awt.geom.AffineTransform t = g.getTransform();
+		g.setTransform(new java.awt.geom.AffineTransform());
+		g.drawImage(img, 0, 0, null);
+		g.setTransform(t);
 	}
 
 	/** Nearest-neighbour (for Minecraft skin pixels). */
@@ -236,14 +255,64 @@ public final class Canvas {
 		g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, old == null ? RenderingHints.VALUE_INTERPOLATION_BILINEAR : old);
 	}
 
+	private static final java.util.Map<BufferedImage, java.util.Map<Long, BufferedImage>> SCALED = new java.util.WeakHashMap<>();
+
+	/** A pre-shrunk copy when the image is much bigger than it will be drawn (keeps frames fast). */
+	private static BufferedImage sized(BufferedImage img, double drawW, double drawH) {
+		double pxW = drawW * SCALE, pxH = drawH * SCALE;
+		if (img.getWidth() < pxW * 1.6 && img.getHeight() < pxH * 1.6) return img;
+		double s = Math.max(pxW / img.getWidth(), pxH / img.getHeight());
+		int w = Math.max(1, (int) Math.ceil(img.getWidth() * s)), h = Math.max(1, (int) Math.ceil(img.getHeight() * s));
+		java.util.Map<Long, BufferedImage> sizes = SCALED.computeIfAbsent(img, k -> new java.util.HashMap<>());
+		long key = ((long) w << 32) | h;
+		BufferedImage cached = sizes.get(key);
+		if (cached != null) return cached;
+		if (sizes.size() > 6) sizes.clear();
+		BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+		Graphics2D g2 = out.createGraphics();
+		g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+		g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+		g2.drawImage(img, 0, 0, w, h, null);
+		g2.dispose();
+		sizes.put(key, out);
+		return out;
+	}
+
+	private static final java.util.Map<BufferedImage, java.util.Map<String, BufferedImage>> ROUNDED = new java.util.WeakHashMap<>();
+
 	/** Fills the box with the image (center crop), with rounded corners. */
 	public void cover(BufferedImage img, double x, double y, double w, double h, double r) {
 		if (img == null || w <= 0 || h <= 0) return;
+		if (r > 0) {
+			// rounded corners: build (and cache) a pre-cropped, pre-rounded copy at the exact pixel size
+			String key = Math.round(w * SCALE) + "x" + Math.round(h * SCALE) + "r" + r;
+			java.util.Map<String, BufferedImage> m = ROUNDED.computeIfAbsent(img, k -> new java.util.HashMap<>());
+			BufferedImage ready = m.get(key);
+			if (ready == null) {
+				if (m.size() > 4) m.clear();
+				int pw = (int) Math.round(w * SCALE), ph = (int) Math.round(h * SCALE);
+				ready = new BufferedImage(Math.max(1, pw), Math.max(1, ph), BufferedImage.TYPE_INT_ARGB);
+				Canvas k = new Canvas();
+				k.begin(ready);
+				k.g.setClip(new RoundRectangle2D.Double(0, 0, w, h, r * 2, r * 2));
+				k.coverRect(img, 0, 0, w, h);
+				k.end();
+				m.put(key, ready);
+			}
+			image(ready, x, y, w, h);
+			return;
+		}
+		coverRect(img, x, y, w, h);
+	}
+
+	private void coverRect(BufferedImage img, double x, double y, double w, double h) {
+		double ia0 = (double) img.getWidth() / img.getHeight(), ba0 = w / h;
+		img = sized(img, ia0 > ba0 ? h * ia0 : w, ia0 > ba0 ? h : w / ia0);
 		double ia = (double) img.getWidth() / img.getHeight(), ba = w / h;
 		double dw = w, dh = h;
 		if (ia > ba) dw = h * ia;
 		else dh = w / ia;
-		clipRound(x, y, w, h, r);
+		clipRect(x, y, w, h);
 		image(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
 		unclip();
 	}
@@ -251,6 +320,8 @@ public final class Canvas {
 	/** Fits the whole image inside the box. Returns {x, y, w, h} of where it went. */
 	public double[] fit(BufferedImage img, double x, double y, double w, double h, double r) {
 		if (img == null) return new double[]{x, y, 0, 0};
+		double s0 = Math.min(w / img.getWidth(), h / img.getHeight());
+		img = sized(img, img.getWidth() * s0, img.getHeight() * s0);
 		double s = Math.min(w / img.getWidth(), h / img.getHeight());
 		double dw = img.getWidth() * s, dh = img.getHeight() * s;
 		double dx = x + (w - dw) / 2, dy = y + (h - dh) / 2;

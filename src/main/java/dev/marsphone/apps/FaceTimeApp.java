@@ -235,7 +235,7 @@ public final class FaceTimeApp implements PhoneApp {
 		double pw = 104, ph = 150, px = Ctx.W - pw - 16, py = 62;
 		c.rrect(px - 1, py - 1, pw + 2, ph + 2, 15, 0x55FFFFFF);
 		if (CallManager.cameraOn) {
-			BufferedImage feed = WorldFeed.request((float) (pw / ph), 1f, 150);
+			BufferedImage feed = WorldFeed.request((float) (pw / ph), 1f, (int) Math.round(pw * Canvas.SCALE));
 			if (feed != null) c.cover(feed, px, py, pw, ph, 14);
 			else c.rrect(px, py, pw, ph, 14, 0xFF1C1C1E);
 		} else {

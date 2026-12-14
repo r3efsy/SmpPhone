@@ -170,10 +170,11 @@ public final class PhoneRenderer {
 	private static void quad(VertexConsumer vc, PoseStack.Pose p, int light, float nx, float ny, float nz,
 							 float ax, float ay, float az, float bx, float by, float bz,
 							 float cx, float cy, float cz, float dx, float dy, float dz, float u0, float u1) {
+		// counter-clockwise seen from outside (front faces survive back-face culling)
 		vert(vc, p, light, ax, ay, az, u0, 0, nx, ny, nz);
-		vert(vc, p, light, bx, by, bz, u1, 0, nx, ny, nz);
-		vert(vc, p, light, cx, cy, cz, u1, 1, nx, ny, nz);
 		vert(vc, p, light, dx, dy, dz, u0, 1, nx, ny, nz);
+		vert(vc, p, light, cx, cy, cz, u1, 1, nx, ny, nz);
+		vert(vc, p, light, bx, by, bz, u1, 0, nx, ny, nz);
 	}
 
 	private static void vert(VertexConsumer vc, PoseStack.Pose p, int light, float x, float y, float z, float u, float v,

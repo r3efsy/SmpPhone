@@ -41,11 +41,11 @@ public final class ScreenTexture extends DynamicTexture {
 		return instance;
 	}
 
-	/** Redraws the screen if due: 60 fps in focus, 30 fps otherwise. Render thread only. */
+	/** Redraws the screen if due: 30 fps in focus, 20 fps otherwise. Render thread only. */
 	public static void update() {
 		ScreenTexture tex = get();
 		long now = System.nanoTime();
-		long interval = PhoneController.view() == PhoneView.FOCUS ? 15_000_000L : 33_000_000L;
+		long interval = PhoneController.view() == PhoneView.FOCUS ? 32_000_000L : 49_000_000L;
 		if (now - lastDraw < interval) return;
 		lastDraw = now;
 
