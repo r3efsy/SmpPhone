@@ -12,6 +12,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class CameraMixin {
 	@Inject(method = "getMaxZoom", at = @At("RETURN"), cancellable = true)
 	private void marsphone$selfieDistance(float max, CallbackInfoReturnable<Float> cir) {
-		if (Selfie.active()) cir.setReturnValue(Math.min(cir.getReturnValue(), Selfie.DISTANCE));
+		if (dev.marsphone.render.SelfieCam.capturing()) cir.setReturnValue(Math.min(cir.getReturnValue(), dev.marsphone.render.SelfieCam.DISTANCE));
+		else if (Selfie.active()) cir.setReturnValue(Math.min(cir.getReturnValue(), Selfie.DISTANCE));
 	}
 }

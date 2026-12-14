@@ -72,7 +72,10 @@ public final class CallVideo {
 		if (!running || mc.player == null) return;
 		long now = System.currentTimeMillis();
 		if (now - lastFrame < FRAME_MS) {
-			WorldFeed.request(0.75f, CallManager.front ? 1.25f : 1f, W); // keep the feed warm
+			if (CallManager.cameraOn) { // keep the feeds warm
+				if (CallManager.front) dev.marsphone.render.SelfieCam.request(W, H);
+				WorldFeed.request(0.75f, CallManager.front ? 1.25f : 1f, W);
+			}
 			return;
 		}
 		lastFrame = now;
@@ -109,8 +112,11 @@ public final class CallVideo {
 			g.setPaint(new GradientPaint(0, 0, new java.awt.Color(0x7FB0F5), 0, H, new java.awt.Color(0x4E7533)));
 			g.fillRect(0, 0, W, H);
 		}
-		if (front) {
-			// you, in 3D: head turn relative to your body, and where you're looking up/down
+		BufferedImage cam = front ? dev.marsphone.render.SelfieCam.request(W, H) : null;
+		if (cam != null) {
+			g.drawImage(cam, 0, 0, null); // the real second camera: you and what's actually behind you
+		} else if (front) {
+			// fallback (no camera frame yet, F5, or the extra pass is off): you, in 3D: head turn relative to your body, and where you're looking up/down
 			float yaw = -Mth.wrapDegrees(player.getYHeadRot() - player.yBodyRot);
 			float pitch = player.getXRot();
 			boolean slim = player.getSkin().model() == PlayerModelType.SLIM;
