@@ -1,0 +1,6 @@
+{
+ "parent": "marsphone:item/phone_base",
+ "textures": {
+  "screen": "marsphone:item/screen_chat"
+ }
+}

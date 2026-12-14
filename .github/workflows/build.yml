@@ -1,0 +1,17 @@
+name: Build Mars Phone
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      # retry once: Maven downloads sometimes fail on GitHub's runners
+      - run: chmod +x gradlew && (./gradlew build --no-daemon || (sleep 20 && ./gradlew build --no-daemon --refresh-dependencies --stacktrace))
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MarsPhone-26.2
+          path: build/libs/*.jar

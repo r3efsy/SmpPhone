@@ -1,0 +1,13 @@
+{
+	"required": true,
+	"minVersion": "0.8",
+	"package": "dev.marsphone.mixin",
+	"compatibilityLevel": "JAVA_21",
+	"client": [
+		"ItemInHandRendererMixin",
+		"LivingEntityMixin"
+	],
+	"injectors": {
+		"defaultRequire": 0
+	}
+}

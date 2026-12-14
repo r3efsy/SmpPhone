@@ -1,0 +1,76 @@
+{
+ "model": {
+  "type": "minecraft:select",
+  "property": "minecraft:custom_model_data",
+  "index": 0,
+  "cases": [
+   {
+    "when": "lock",
+    "model": {
+     "type": "minecraft:model",
+     "model": "marsphone:item/phone_lock"
+    }
+   },
+   {
+    "when": "notify",
+    "model": {
+     "type": "minecraft:model",
+     "model": "marsphone:item/phone_notify"
+    }
+   },
+   {
+    "when": "home",
+    "model": {
+     "type": "minecraft:model",
+     "model": "marsphone:item/phone_home"
+    }
+   },
+   {
+    "when": "camera",
+    "model": {
+     "type": "minecraft:model",
+     "model": "marsphone:item/phone_camera"
+    }
+   },
+   {
+    "when": "messages",
+    "model": {
+     "type": "minecraft:model",
+     "model": "marsphone:item/phone_messages"
+    }
+   },
+   {
+    "when": "chat",
+    "model": {
+     "type": "minecraft:model",
+     "model": "marsphone:item/phone_chat"
+    }
+   },
+   {
+    "when": "photos",
+    "model": {
+     "type": "minecraft:model",
+     "model": "marsphone:item/phone_photos"
+    }
+   },
+   {
+    "when": "contacts",
+    "model": {
+     "type": "minecraft:model",
+     "model": "marsphone:item/phone_contacts"
+    }
+   },
+   {
+    "when": "settings",
+    "model": {
+     "type": "minecraft:model",
+     "model": "marsphone:item/phone_settings"
+    }
+   }
+  ],
+  "fallback": {
+   "type": "minecraft:model",
+   "model": "marsphone:item/phone_lock"
+  }
+ }
+}
