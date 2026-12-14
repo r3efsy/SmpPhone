@@ -1,0 +1,20 @@
+{
+	"schemaVersion": 1,
+	"id": "marsphone",
+	"version": "${version}",
+	"name": "Mars Phone",
+	"description": "A realistic smartphone: camera with full-resolution photos, gallery, contacts and messaging (with GIFs) between players who have the mod. Client-side only, works on any server. Press K.",
+	"authors": ["r3efsy"],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": ["dev.marsphone.MarsPhoneClient"]
+	},
+	"mixins": ["marsphone.mixins.json"],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~${mc}",
+		"java": ">=21",
+		"fabric-api": "*"
+	}
+}
