@@ -164,7 +164,7 @@ public final class Transport {
 		}
 	}
 
-	private static byte[] jpeg(BufferedImage img, float quality) throws java.io.IOException {
+	static byte[] jpeg(BufferedImage img, float quality) throws java.io.IOException {
 		ImageWriter w = ImageIO.getImageWritersByFormatName("jpg").next();
 		ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 		try (MemoryCacheImageOutputStream out = new MemoryCacheImageOutputStream(bytes)) {
@@ -473,6 +473,7 @@ public final class Transport {
 				MessageStore.markDirty();
 			}
 			case "W" -> CallAudio.receive(from, id, data);
+			case "F" -> CallVideo.receive(from, id, data);
 			case "C", "K", "N", "X", "U", "V" -> CallManager.onSignal(from, name, op, id, data);
 			case "E" -> {
 				Msg m = MessageStore.find(MessageStore.existingConvo(from), id);

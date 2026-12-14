@@ -124,6 +124,7 @@ public class MarsPhoneClient implements ClientModInitializer {
 		}
 		PhoneController.tick(mc);
 		CallManager.tick();
+		dev.marsphone.msg.CallVideo.tick(mc);
 		Transport.tick(mc);
 
 		// front camera: only while the phone is out, in first-person hand view, and the open app wants it

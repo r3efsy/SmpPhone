@@ -149,6 +149,7 @@ public final class CallManager {
 		state = State.ACTIVE;
 		connectedAt = System.currentTimeMillis();
 		voiceInGroup = false;
+		CallVideo.start(peer, callId);
 		if (Relay.connected()) {
 			// voice straight from your microphone through the relay (works across servers, no other mods)
 			CallAudio.start(peer, callId);
@@ -172,6 +173,7 @@ public final class CallManager {
 
 	private static void finish(String result, String text) {
 		CallAudio.stop();
+		CallVideo.stop();
 		if (voiceInGroup || voiceRequestedAt != 0) VoiceBridge.leave();
 		voiceInGroup = false;
 		voiceRequestedAt = 0;

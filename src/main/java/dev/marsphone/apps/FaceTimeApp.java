@@ -225,7 +225,9 @@ public final class FaceTimeApp implements PhoneApp {
 	private void call(Ctx x) {
 		Canvas c = x.c;
 		boolean active = CallManager.state() == CallManager.State.ACTIVE;
-		remoteVideo(c, CallManager.peer(), CallManager.peerName(), !active || CallManager.remoteCamera);
+		BufferedImage live = active ? dev.marsphone.msg.CallVideo.remote() : null;
+		if (live != null) c.cover(live, 0, 0, Ctx.W, Ctx.H, 0); // their live camera
+		else remoteVideo(c, CallManager.peer(), CallManager.peerName(), !active || CallManager.remoteCamera);
 		if (!active) c.fill(0, 0, Ctx.W, Ctx.H, 0x66000000);
 		c.gradient(0, 0, Ctx.W, 200, 0x88000000, 0x00000000);
 		c.gradient(0, Ctx.H - 330, Ctx.W, 330, 0x00000000, 0x99000000);
@@ -239,22 +241,10 @@ public final class FaceTimeApp implements PhoneApp {
 		// picture in picture: your own camera
 		double pw = 104, ph = 150, px = Ctx.W - pw - 16, py = 62;
 		c.rrect(px - 1, py - 1, pw + 2, ph + 2, 15, 0x55FFFFFF);
-		if (CallManager.cameraOn && CallManager.front) {
-			// front camera: you, from your skin (your game view stays first person)
-			var mc = net.minecraft.client.Minecraft.getInstance();
-			c.clipRound(px, py, pw, ph, 14);
-			c.gradient(px, py, pw, ph * 0.62, 0xFF7FB0F5, 0xFFB9D3F5);
-			c.gradient(px, py + ph * 0.62, pw, ph * 0.38, 0xFF6E9A4A, 0xFF4E7533);
-			BufferedImage me = mc.player == null ? null : front(mc.player.getUUID());
-			if (me != null) {
-				double s = pw / 16 * 1.1;
-				c.pixels(me, px + pw / 2 - 8 * s, py + ph * 0.22, 16 * s, 32 * s);
-			}
-			c.unclip();
-		} else if (CallManager.cameraOn) {
-			// back camera: what you're looking at, live
-			BufferedImage feed = WorldFeed.request((float) (pw / ph), 1f, (int) Math.round(pw * Canvas.SCALE));
-			if (feed != null) c.cover(feed, px, py, pw, ph, 14);
+		if (CallManager.cameraOn) {
+			// exactly the frame the other person sees (front = live 3D selfie, back = your view)
+			BufferedImage mine = dev.marsphone.msg.CallVideo.local();
+			if (mine != null) c.cover(mine, px, py, pw, ph, 14);
 			else c.rrect(px, py, pw, ph, 14, 0xFF1C1C1E);
 		} else {
 			c.rrect(px, py, pw, ph, 14, 0xFF1C1C1E);
