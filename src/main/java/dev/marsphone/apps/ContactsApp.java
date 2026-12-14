@@ -200,7 +200,7 @@ public final class ContactsApp implements PhoneApp {
 		c.rrect(16, 120, Ctx.W - 32, 50, 12, 0xFFFFFFFF);
 		x.field("add-contact", 32, 120, Ctx.W - 64, 50, "Minecraft username", 17, AppUi.TEXT, this::addByName);
 		double y = 186;
-		for (String line : c.wrap("They need to be online and have Mars Phone. Their phone answers automatically and they show up in your contacts.", Ctx.W - 64, 14, Canvas.REGULAR)) {
+		for (String line : c.wrap("They need Mars Phone and to be on this server. Their phone answers automatically and they show up in your contacts.", Ctx.W - 64, 14, Canvas.REGULAR)) {
 			c.text(line, 32, y, 14, Canvas.REGULAR, AppUi.GRAY);
 			y += 19;
 		}
@@ -213,7 +213,34 @@ public final class ContactsApp implements PhoneApp {
 		PlayerInfo found = null;
 		if (conn != null) for (PlayerInfo p : conn.getOnlinePlayers()) if (p.getProfile().name().equalsIgnoreCase(name.strip())) found = p;
 		if (found == null) {
-			Notifications.toast(name.strip() + " isn't online");
+			// not in your tab list (offline, or hidden by a server plugin): look up their UUID and send anyway
+			String n = name.strip();
+			if (!n.matches("[A-Za-z0-9_]{2,16}")) {
+				Notifications.toast("That isn't a valid username");
+				return;
+			}
+			adding = false;
+			Notifications.toast("Sending request to " + n + "…");
+			dev.marsphone.gif.Http.POOL.execute(() -> {
+				UUID id;
+				String real = n;
+				try {
+					byte[] body = dev.marsphone.gif.Http.get("https://api.mojang.com/users/profiles/minecraft/" + n, 16 * 1024);
+					var o = com.google.gson.JsonParser.parseString(new String(body, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+					String hex = o.get("id").getAsString();
+					id = UUID.fromString(hex.replaceFirst("(\\w{8})(\\w{4})(\\w{4})(\\w{4})(\\w{12})", "$1-$2-$3-$4-$5"));
+					real = o.get("name").getAsString();
+				} catch (Exception e) {
+					// cracked/offline-mode servers use this UUID
+					id = UUID.nameUUIDFromBytes(("OfflinePlayer:" + n).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+				}
+				UUID fid = id;
+				String fname = real;
+				Minecraft.getInstance().execute(() -> {
+					Transport.hello(fid, fname);
+					Notifications.toast("Request sent to " + fname);
+				});
+			});
 			return;
 		}
 		if (Minecraft.getInstance().player != null && found.getProfile().id().equals(Minecraft.getInstance().player.getUUID())) {

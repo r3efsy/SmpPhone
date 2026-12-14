@@ -66,7 +66,7 @@ public final class Transport {
 	private static final Deque<Out> QUEUE = new ArrayDeque<>();
 	private static final List<Out> WAITING_OFFLINE = new ArrayList<>();
 	private static final Map<String, String[]> PARTS = new HashMap<>();
-	private static long lastSend;
+	private static long lastSend, lastBlindSend;
 	private static int ticks;
 
 	private Transport() {}
@@ -238,11 +238,14 @@ public final class Transport {
 		if (QUEUE.isEmpty() || now - lastSend < MarsConfig.get().sendIntervalMs) return;
 		Out o = QUEUE.poll();
 		PlayerInfo info = conn.getPlayerInfo(o.peer());
-		if (info == null) {
+		String name = info != null ? info.getProfile().name() : o.fallbackName();
+		if (name == null || name.isBlank()) {
 			WAITING_OFFLINE.add(o);
 			return;
 		}
-		String name = info.getProfile().name();
+		// not in the tab list: send by name anyway (servers with tab/vanish plugins or proxies hide players);
+		// if they're really offline the server's "No player was found" reply is hidden below
+		if (info == null) lastBlindSend = now;
 		conn.sendCommand("msg " + name + " " + o.payload());
 		lastSend = now;
 		if (o.trackId() != null) {
@@ -296,7 +299,11 @@ public final class Transport {
 	private static boolean allowGame(Component message) {
 		String text = message.getString();
 		int at = text.indexOf(TAG);
-		if (at < 0) return true;
+		if (at < 0) {
+			// hide the server's error for a phone message sent to someone who turned out to be offline
+			return !(System.currentTimeMillis() - lastBlindSend < 4000 && (text.contains("No player was found") || text.contains("not online")
+				|| text.contains("Player not found") || text.contains("player is not online")));
+		}
 		String prefix = text.substring(0, at);
 		String lower = prefix.toLowerCase(Locale.ROOT);
 		boolean outgoing = lower.contains("you whisper") || lower.contains("me ->") || lower.contains("me →")
@@ -444,7 +451,7 @@ public final class Transport {
 				}
 				MessageStore.markDirty();
 			}
-			case "C", "K", "N", "X", "U" -> CallManager.onSignal(from, name, op, id, data);
+			case "C", "K", "N", "X", "U", "V" -> CallManager.onSignal(from, name, op, id, data);
 			case "E" -> {
 				Msg m = MessageStore.find(MessageStore.existingConvo(from), id);
 				if (m != null && !m.mine && !m.deleted && m.gif == null) {

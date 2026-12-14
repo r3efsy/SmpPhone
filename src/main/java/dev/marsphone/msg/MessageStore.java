@@ -144,7 +144,13 @@ public final class MessageStore {
 			c.id = id;
 			data.contacts.put(id.toString(), c);
 		}
-		if (name != null && !name.isBlank()) c.name = name;
+		if (name != null && !name.isBlank()) {
+			c.name = name;
+			// a request added by name may have used a different UUID than the server's (offline-mode servers):
+			// the real one wins, drop the unconfirmed duplicate
+			String key = id.toString();
+			data.contacts.values().removeIf(o -> !o.hasMod && !o.id.toString().equals(key) && name.equalsIgnoreCase(o.name));
+		}
 		markDirty();
 		return c;
 	}

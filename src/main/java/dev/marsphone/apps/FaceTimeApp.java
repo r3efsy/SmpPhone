@@ -230,6 +230,7 @@ public final class FaceTimeApp implements PhoneApp {
 		c.textC(c.trim(CallManager.peerName(), 240, 28, Canvas.BOLD), Ctx.W / 2 - 40, 92, 28, Canvas.BOLD, 0xFFFFFFFF);
 		c.textC(active ? CallManager.timer() : "FaceTime…", Ctx.W / 2 - 40, 128, 15, Canvas.MEDIUM, 0xD9FFFFFF);
 		if (active && CallManager.remoteMuted) c.iconC("g_mic_off", Ctx.W / 2 - 40, 162, 18, 0xD9FFFFFF);
+		if (active && !CallManager.voiceStatus().isEmpty()) c.textC(CallManager.voiceStatus(), Ctx.W / 2 - 40, 150, 12, Canvas.MEDIUM, 0xB3FFFFFF);
 
 		// picture in picture: your own camera
 		double pw = 104, ph = 150, px = Ctx.W - pw - 16, py = 62;

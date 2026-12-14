@@ -5,41 +5,24 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - mc: '26.2'
-            dir: '.'
-            java: 25
-          - mc: '1.21.11'
-            dir: 'mc-1.21.11'
-            java: 21
-    defaults:
-      run:
-        working-directory: ${{ matrix.dir }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: ${{ matrix.java }}
-      # retry once: Maven downloads sometimes fail on GitHub's runners
-      - run: chmod +x gradlew && (./gradlew build --no-daemon || (sleep 20 && ./gradlew build --no-daemon --refresh-dependencies --stacktrace))
-      - name: Inspect API (debug)
-        if: always() && matrix.mc == '1.21.11'
-        run: bash ../.github/inspect121.sh || true
+          java-version: 25
+      # retry once: Maven downloads sometimes fail (or get rate limited) on GitHub's runners
+      - run: chmod +x gradlew && (./gradlew build --no-daemon || (sleep 60 && ./gradlew build --no-daemon --refresh-dependencies --stacktrace))
       - uses: actions/upload-artifact@v4
         with:
-          name: MarsPhone-${{ matrix.mc }}
-          path: ${{ matrix.dir }}/build/libs/*.jar
+          name: MarsPhone-26.2
+          path: build/libs/*.jar
       # keep the latest jar in dist/ on this branch too
       - name: Commit jar to dist/
-        working-directory: .
         run: |
-          mkdir -p dist && rm -f dist/*+${{ matrix.mc }}.jar
-          cp $(ls ${{ matrix.dir }}/build/libs/*.jar | grep -v -- -sources) dist/
+          mkdir -p dist && rm -f dist/*.jar
+          cp $(ls build/libs/*.jar | grep -v -- -sources) dist/
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add dist
-          git diff --cached --quiet || (git commit -m "Built ${{ matrix.mc }} jar [skip ci]" && (git push || (git pull --rebase && git push)))
+          git diff --cached --quiet || (git commit -m "Built jar [skip ci]" && (git push || (git pull --rebase && git push)))

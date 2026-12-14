@@ -18,7 +18,7 @@ import net.minecraft.network.chat.Component;
  * FOCUS mode input. This screen draws NOTHING: the phone you see is the real 3D phone in your hand,
  * moved to the middle of the view. The screen only frees the cursor and routes input:
  *  - mouse position -> ray onto the 3D phone's screen -> tap / hover / scroll on the phone OS
- *  - typing goes to the phone's text field; K (when not typing) -> back to holding it; Esc -> corner
+ *  - typing goes to the phone's text field; K (when not typing) -> back to holding it; Esc -> put away
  *  - WASD etc. still move you; right-drag in the camera aims your view
  */
 public class PhoneScreen extends Screen {
@@ -92,7 +92,7 @@ public class PhoneScreen extends Screen {
 		int key = event.key();
 		PhoneOS os = PhoneController.OS;
 		if (key == InputConstants.KEY_ESCAPE) {
-			PhoneController.toCorner();
+			PhoneController.putAway();
 			return true;
 		}
 		if (os.typing()) {

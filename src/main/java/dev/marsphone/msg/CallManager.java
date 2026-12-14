@@ -32,6 +32,12 @@ public final class CallManager {
 	private static long endedAt;
 	private static String endedText;
 
+	// voice through Simple Voice Chat
+	private static boolean voiceInGroup;
+	private static String voicePassword;
+	private static long voiceRequestedAt;
+	private static String voiceStatus = "";
+
 	private CallManager() {}
 
 	public static State state() {
@@ -100,7 +106,13 @@ public final class CallManager {
 
 	public static void toggleMute() {
 		muted = !muted;
+		if (voiceInGroup) VoiceBridge.setMuted(muted);
 		sendStatus();
+	}
+
+	/** Shown under the timer: whether the call has voice. */
+	public static String voiceStatus() {
+		return voiceStatus;
 	}
 
 	public static void toggleCamera() {
@@ -120,11 +132,27 @@ public final class CallManager {
 	private static void connect() {
 		state = State.ACTIVE;
 		connectedAt = System.currentTimeMillis();
+		voiceInGroup = false;
+		if (!VoiceBridge.available()) {
+			voiceStatus = "No voice · needs Simple Voice Chat";
+		} else if (!incoming) {
+			// the caller makes the private voice group, then tells the other phone how to join
+			voicePassword = Long.toString(Math.abs(java.util.concurrent.ThreadLocalRandom.current().nextLong()), 36);
+			voiceStatus = "Connecting voice…";
+			if (VoiceBridge.createGroup("Mars Phone call", voicePassword)) voiceRequestedAt = System.currentTimeMillis();
+			else voiceStatus = "No voice";
+		} else {
+			voiceStatus = "Connecting voice…";
+		}
 		Notifications.play(SoundEvents.NOTE_BLOCK_CHIME, 1.4f);
 		PhoneController.OS.open("facetime");
 	}
 
 	private static void finish(String result, String text) {
+		if (voiceInGroup || voiceRequestedAt != 0) VoiceBridge.leave();
+		voiceInGroup = false;
+		voiceRequestedAt = 0;
+		voiceStatus = "";
 		Call c = new Call();
 		c.peer = peer;
 		c.name = peerName;
@@ -174,6 +202,19 @@ public final class CallManager {
 					finish(state == State.INCOMING ? "missed" : "answered", "Call Ended");
 				}
 			}
+			case "V" -> {
+				// the caller's voice group: "<group uuid> <password>"
+				if (state == State.ACTIVE && from.equals(peer) && VoiceBridge.available()) {
+					String[] parts = data.split(" ", 2);
+					try {
+						VoiceBridge.join(UUID.fromString(parts[0]), parts.length > 1 ? parts[1] : null);
+						voiceInGroup = true;
+						voiceStatus = "";
+						if (muted) VoiceBridge.setMuted(true);
+					} catch (IllegalArgumentException ignored) {
+					}
+				}
+			}
 			case "U" -> {
 				if (state == State.ACTIVE && from.equals(peer)) {
 					remoteMuted = data.contains("m1");
@@ -195,6 +236,19 @@ public final class CallManager {
 				if (step < 4) Notifications.play(SoundEvents.NOTE_BLOCK_BELL, melody[step]);
 			}
 			if (System.currentTimeMillis() - startedAt > RING_TIMEOUT + 5000) finish("missed", "Missed Call");
+		} else if (state == State.ACTIVE && voiceRequestedAt != 0) {
+			// wait for SVC to put us in the new group, then share it
+			UUID group = VoiceBridge.currentGroup();
+			if (group != null) {
+				Transport.call(peer, peerName, "V", callId, group + " " + voicePassword);
+				voiceRequestedAt = 0;
+				voiceInGroup = true;
+				voiceStatus = "";
+				if (muted) VoiceBridge.setMuted(true);
+			} else if (System.currentTimeMillis() - voiceRequestedAt > 8000) {
+				voiceRequestedAt = 0;
+				voiceStatus = "No voice · voice chat not connected";
+			}
 		} else if (state == State.OUTGOING) {
 			if (ticks % 50 == 0) Notifications.play(SoundEvents.NOTE_BLOCK_BIT, 0.8f);
 			if (System.currentTimeMillis() - startedAt > RING_TIMEOUT) {

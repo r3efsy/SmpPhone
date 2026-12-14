@@ -9,8 +9,8 @@ import net.minecraft.client.gui.screens.PauseScreen;
  * The K / Escape state machine.
  *
  *   CLOSED --K--> FOCUS --K--> HELD --K--> FOCUS
- *   FOCUS --Esc--> CORNER --K--> FOCUS
- *   HELD  --Esc--> CORNER (the pause menu still opens as normal)
+ *   FOCUS --Esc--> CLOSED
+ *   HELD  --Esc--> CLOSED (the pause menu still opens as normal)
  *   any   --"Put Phone Away" key / power button--> CLOSED
  *
  * Only FOCUS has a Screen open. Every other state is drawn on the HUD and in the hand, so the
@@ -106,9 +106,9 @@ public final class PhoneController {
 			set(PhoneView.CORNER);
 		}
 		// Esc while just holding the phone: vanilla opens the pause menu (we don't block that),
-		// and the phone moves to the corner at the same time.
+		// and the phone is put away at the same time.
 		boolean paused = mc.gui.screen() instanceof PauseScreen;
-		if (paused && !pauseSeen && view == PhoneView.HELD) set(PhoneView.CORNER);
+		if (paused && !pauseSeen && (view == PhoneView.HELD || view == PhoneView.CORNER)) set(PhoneView.CLOSED);
 		pauseSeen = paused;
 	}
 
