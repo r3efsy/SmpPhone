@@ -51,8 +51,9 @@ public final class PhotoCapture {
 	public static void request() {
 		if (stage != Stage.IDLE) return;
 		Minecraft mc = Minecraft.getInstance();
-		hideGuiBefore = mc.options.hideGui;
-		mc.options.hideGui = true; // hides HUD and the first-person hand for the shot
+		// 26.2: the F1 "hide HUD" state lives in Gui.hud; hiding it also hides the first-person hand
+		hideGuiBefore = mc.gui.hud.isHidden();
+		if (!hideGuiBefore) mc.gui.hud.toggle();
 		stage = Stage.HIDING;
 		framesHidden = 0;
 		ticksHidden = 0;
@@ -94,7 +95,8 @@ public final class PhotoCapture {
 	}
 
 	private static void finish() {
-		Minecraft.getInstance().options.hideGui = hideGuiBefore;
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.gui.hud.isHidden() != hideGuiBefore) mc.gui.hud.toggle();
 		stage = Stage.IDLE;
 		flashAt = System.currentTimeMillis();
 	}

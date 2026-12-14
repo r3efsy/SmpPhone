@@ -25,7 +25,7 @@ public final class PhoneHud {
 
 	public static void render(GuiGraphicsExtractor g, DeltaTracker delta) {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.player == null || mc.options.hideGui) return;
+		if (mc.player == null || mc.gui.hud.isHidden()) return;
 		PhoneView view = PhoneController.view();
 
 		boolean blocking = HeldPhone.yielding(mc.player);
