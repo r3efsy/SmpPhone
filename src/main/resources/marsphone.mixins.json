@@ -6,7 +6,8 @@
 	"client": [
 		"ItemInHandRendererMixin",
 		"LivingEntityMixin",
-		"GameRendererMixin"
+		"GameRendererMixin",
+		"CameraMixin"
 	],
 	"injectors": {
 		"defaultRequire": 0

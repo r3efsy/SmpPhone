@@ -82,6 +82,12 @@ public final class SettingsApp implements PhoneApp {
 			}
 		}
 		y += 22;
+		y = group(c, "DISPLAY", y);
+		y = row(x, y, null, "Minecraft font", null, cfg.minecraftFont, true, () -> {
+			cfg.minecraftFont = !cfg.minecraftFont;
+			MarsConfig.save();
+		});
+		y += 22;
 		y = group(c, "NOTIFICATIONS", y);
 		y = row(x, y, "app_messages", "Banners", null, cfg.banners, true, () -> {
 			cfg.banners = !cfg.banners;

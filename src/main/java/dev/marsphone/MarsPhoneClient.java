@@ -60,6 +60,10 @@ public class MarsPhoneClient implements ClientModInitializer {
 
 		Transport.register();
 		dev.marsphone.msg.Relay.start();
+		// no crosshair while the phone is out
+		HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, vanilla -> (g, delta) -> {
+			if (PhoneController.view() == PhoneView.CLOSED) vanilla.render(g, delta);
+		});
 		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
 			Identifier.fromNamespaceAndPath(MOD_ID, "notification"), PhoneHud::render);
 

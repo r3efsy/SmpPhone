@@ -136,6 +136,12 @@ public final class Canvas {
 
 	public double width(String s, float size, int weight) {
 		if (s == null || s.isEmpty()) return 0;
+		if (PixelFont.active()) return PixelFont.width(this, s, size, weight);
+		return smoothWidth(s, size, weight);
+	}
+
+	/** Width in the smooth (Inter) font. */
+	public double smoothWidth(String s, float size, int weight) {
 		Font f = font(size, weight);
 		if (f.canDisplayUpTo(s) == -1) return f.getStringBounds(s, g.getFontRenderContext()).getWidth();
 		return layout(s, f).getAdvance();
@@ -144,6 +150,12 @@ public final class Canvas {
 	/** Draws text with its top at y. Characters Inter lacks (emoji, symbols) fall back to the system font. Returns the width. */
 	public double text(String s, double x, double y, float size, int weight, int c) {
 		if (s == null || s.isEmpty()) return 0;
+		if (PixelFont.active()) return PixelFont.draw(this, s, x, y, size, weight, c);
+		return smoothText(s, x, y, size, weight, c);
+	}
+
+	/** Text in the smooth (Inter) font. */
+	public double smoothText(String s, double x, double y, float size, int weight, int c) {
 		Font f = font(size, weight);
 		g.setFont(f);
 		g.setColor(color(c));

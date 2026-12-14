@@ -28,6 +28,8 @@ public final class MarsConfig {
 	public int sendIntervalMs = 1100;
 	/** Mars Phone relay (cross-server messages, calls and voice). Empty = same-server /msg only. */
 	public String relayAddress = "78.154.103.51:12361";
+	/** Phone text in Minecraft's own font (like the phone in the videos); off = smooth Inter font. */
+	public boolean minecraftFont = true;
 	/** Show the in-game banner when a message arrives. */
 	public boolean banners = true;
 	/** Random ID used as the GIF providers' anonymous "customer id". */

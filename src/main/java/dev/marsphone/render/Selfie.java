@@ -11,6 +11,9 @@ import net.minecraft.client.Minecraft;
  * is off (flip, leave the app, end the call, put the phone away).
  */
 public final class Selfie {
+	/** How far the selfie camera is from your face (vanilla F5 is 4 blocks). */
+	public static final float DISTANCE = 1.15f;
+
 	private static boolean active;
 	private static CameraType before;
 

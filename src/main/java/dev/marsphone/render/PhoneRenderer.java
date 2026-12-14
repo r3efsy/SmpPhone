@@ -7,6 +7,8 @@ import dev.marsphone.core.PhoneController;
 import dev.marsphone.core.PhoneView;
 import dev.marsphone.ui.Canvas;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.world.entity.player.PlayerModelType;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -134,8 +136,58 @@ public final class PhoneRenderer {
 		drawnThisFrame = true;
 
 		collector.submitCustomGeometry(pose, RenderTypes.entityCutout(BODY), (p, vc) -> body(p, vc, light));
+		if (view != PhoneView.CORNER && player instanceof AbstractClientPlayer acp) hand(acp, side, pose, collector, light);
 		collector.submitCustomGeometry(pose, RenderTypes.text(ScreenTexture.ID), PhoneRenderer::screen);
 		pose.popPose();
+	}
+
+	/**
+	 * A small skinned hand holding the phone from below (your own arm texture and sleeve), so the phone
+	 * is visibly held in first person and in the selfie view where your real arm isn't drawn.
+	 */
+	private static void hand(AbstractClientPlayer player, float side, PoseStack pose, SubmitNodeCollector collector, int light) {
+		var skin = player.getSkin();
+		Identifier tex = skin.body().texturePath();
+		boolean slim = skin.model() == PlayerModelType.SLIM;
+		boolean right = side > 0;
+		// skin box origins (64x64): right arm (40,16) + sleeve (40,32); left arm (32,48) + sleeve (48,48)
+		int bu = right ? 40 : 32, bv = right ? 16 : 48, ou = right ? 40 : 48, ov = right ? 32 : 48;
+		int aw = slim ? 3 : 4;
+		float px = 0.042f; // one skin pixel, in phone heights: a small hand
+		pose.pushPose();
+		// grip point: lower outer edge of the phone, just behind it
+		pose.translate(side * (W / 2 - 0.05f), -0.22f, -D / 2 - 2.2f * px);
+		pose.mulPose(Axis.ZP.rotationDegrees(side * 28));
+		pose.mulPose(Axis.XP.rotationDegrees(-18));
+		collector.submitCustomGeometry(pose, RenderTypes.entityCutout(tex), (p, vc) -> {
+			armBox(vc, p, light, bu, bv, aw, px, 0f);
+			armBox(vc, p, light, ou, ov, aw, px, 0.25f * px); // sleeve layer, slightly bigger
+		});
+		pose.popPose();
+	}
+
+	/** One Minecraft arm box (aw x 12 x 4 skin pixels) hanging down from y=0 (the hand end). */
+	private static void armBox(VertexConsumer vc, PoseStack.Pose p, int light, int u, int v, int aw, float px, float grow) {
+		float hw = aw * px / 2 + grow, hd = 2 * px + grow, len = 12 * px + grow;
+		float x0 = -hw, x1 = hw, y0 = -len, y1 = grow, z0 = -hd, z1 = hd;
+		float d = 4, w = aw, h = 12;
+		// UV regions of a skin box (in skin pixels): front, back, outer/inner sides, hand end (bottom of the arm)
+		skinQuad(vc, p, light, 0, 0, 1, x0, y1, z1, x1, y1, z1, x1, y0, z1, x0, y0, z1, u + d, v + d + h, u + d + w, v + d);         // front (hand at y1)
+		skinQuad(vc, p, light, 0, 0, -1, x1, y1, z0, x0, y1, z0, x0, y0, z0, x1, y0, z0, u + 2 * d + w, v + d + h, u + 2 * d + 2 * w, v + d); // back
+		skinQuad(vc, p, light, 1, 0, 0, x1, y1, z1, x1, y1, z0, x1, y0, z0, x1, y0, z1, u + d + w, v + d + h, u + 2 * d + w, v + d);         // side
+		skinQuad(vc, p, light, -1, 0, 0, x0, y1, z0, x0, y1, z1, x0, y0, z1, x0, y0, z0, u, v + d + h, u + d, v + d);                     // side
+		skinQuad(vc, p, light, 0, 1, 0, x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1, u + d + w, v, u + d + 2 * w, v + d);              // hand end
+	}
+
+	/** Quad a-b-c-d with the skin region (u0,v0)-(u1,v1) in skin pixels: a=(u0,v0) b=(u1,v0) c=(u1,v1) d=(u0,v1). */
+	private static void skinQuad(VertexConsumer vc, PoseStack.Pose p, int light, float nx, float ny, float nz,
+								 float ax, float ay, float az, float bx, float by, float bz, float cx, float cy, float cz,
+								 float dx, float dy, float dz, float u0, float v0, float u1, float v1) {
+		float s = 1 / 64f;
+		vc.addVertex(p, ax, ay, az).setColor(-1).setUv(u0 * s, v0 * s).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(p, nx, ny, nz);
+		vc.addVertex(p, dx, dy, dz).setColor(-1).setUv(u0 * s, v1 * s).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(p, nx, ny, nz);
+		vc.addVertex(p, cx, cy, cz).setColor(-1).setUv(u1 * s, v1 * s).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(p, nx, ny, nz);
+		vc.addVertex(p, bx, by, bz).setColor(-1).setUv(u1 * s, v0 * s).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(p, nx, ny, nz);
 	}
 
 	/** Phone body: front bezel uses the glossy left half of body.png, sides the metal right half. */
