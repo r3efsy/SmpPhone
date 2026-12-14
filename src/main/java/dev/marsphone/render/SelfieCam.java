@@ -28,7 +28,7 @@ import java.awt.image.BufferedImage;
 public final class SelfieCam {
 	/** Distance from your face, in blocks (vanilla F5 is 4). */
 	public static final float DISTANCE = 1.3f;
-	private static final long INTERVAL_NS = 110_000_000L; // ~9 captures a second
+	private static final long INTERVAL_NS = 140_000_000L; // ~7 captures a second (what FaceTime sends)
 
 	private static boolean capturing, broken;
 	private static volatile boolean pending;
@@ -37,6 +37,7 @@ public final class SelfieCam {
 	private static volatile long frameAt;
 	private static int outW = 192, outH = 256;
 	private static int failures;
+	private static long pendingSince;
 
 	private SelfieCam() {}
 
@@ -45,7 +46,7 @@ public final class SelfieCam {
 		outW = w;
 		outH = h;
 		wantedUntil = System.currentTimeMillis() + 500;
-		return System.currentTimeMillis() - frameAt < 700 ? frame : null;
+		return System.currentTimeMillis() - frameAt < 3000 ? frame : null; // keep the last real frame: no flashing
 	}
 
 	/** True while the extra (selfie) world pass is running: no first-person hands, no phone picking. */
@@ -59,6 +60,7 @@ public final class SelfieCam {
 
 	/** GameRenderer.extract HEAD: run the selfie pass first, if one is due. */
 	public static void beforeExtract(GameRenderer renderer, DeltaTracker delta, boolean flag) {
+		if (pending && System.nanoTime() - pendingSince > 1_500_000_000L) pending = false; // a lost readback never blocks it
 		if (capturing || broken || pending) return;
 		Minecraft mc = Minecraft.getInstance();
 		if (mc.player == null || mc.level == null || System.currentTimeMillis() > wantedUntil) return;
@@ -99,6 +101,7 @@ public final class SelfieCam {
 	public static void onHandPass(Minecraft mc) {
 		if (pending) return;
 		pending = true;
+		pendingSince = System.nanoTime();
 		int w = outW, h = outH;
 		try {
 			Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), img -> {

@@ -13,9 +13,6 @@ jobs:
           java-version: 25
       # retry once: Maven downloads sometimes fail (or get rate limited) on GitHub's runners
       - run: chmod +x gradlew && (./gradlew build --no-daemon || (sleep 60 && ./gradlew build --no-daemon --refresh-dependencies --stacktrace))
-      - name: Inspect API (debug)
-        if: always()
-        run: bash .github/inspect.sh || true
       - uses: actions/upload-artifact@v4
         with:
           name: MarsPhone-26.2
