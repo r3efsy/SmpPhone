@@ -9,35 +9,32 @@ Only players who want to use the phone need it. To message someone, they need it
 ## Controls
 | Key | Phone state | What happens |
 |---|---|---|
-| **K** | put away | opens **Focus** (big, centered, cursor out) |
-| **K** | Focus | back to **held in hand** (walk and look around, 3D phone in your off hand) |
-| **K** | held / corner | Focus again |
-| **Esc** | Focus | minimizes to the **top-left corner** (live mini phone on the HUD) |
-| **Esc** | held | pause menu opens as normal, and the phone moves to the corner |
-| **Backspace** | held / corner | put the phone away (also: the phone's power button) |
+| **K** | put away / held / corner | **Focus**: the 3D phone moves to the middle of your view, cursor out, click its screen |
+| **K** | Focus | back to **held in hand** (off hand, angled toward you) |
+| **Esc** | Focus | the 3D phone docks in the **top-left corner** (Esc while held still opens the pause menu, and the phone docks) |
+| **Backspace** | held / corner | put it away (also the phone's power button) |
 | Backspace | Focus | back inside the app |
 
-Rebind them under Controls → *Mars Phone*. While a text box is focused, K types a "k".
-Click outside the text box (or press Esc) to leave it. WASD still works in Focus, so you can walk while texting.
-
-**Hands and shield:** the phone sits in the hand opposite your main hand (left if you're right-handed),
-in first and third person. When you raise a shield (either hand) or use your off-hand item, the phone
-lowers and the shield comes up with vanilla's animation. The corner view ducks away while blocking.
-The 3D phone's screen follows the app you have open.
+There is no flat menu: the OS is drawn on the real 3D phone's screen, and your clicks are ray-cast onto it.
+While a text field is active, K types "k"; click off the field to leave it. WASD works in Focus. In Camera, right-drag to aim.
+Shield priority: raise a shield (either hand) and the phone lowers, then the shield comes up with vanilla's animation.
 
 ## Apps
-- **Camera**: in Focus it becomes a full-window viewfinder. Right-drag to aim, WASD to move, click the shutter or press Enter.
-  Photos are taken at the game's **real framebuffer resolution** (e.g. 2560×1440) with the HUD, hand and
-  phone hidden for the shot. Framing: full window, portrait 3:4 or square (cropped at full res, never scaled).
-  Saved to `.minecraft/screenshots/marsphone/`.
-- **Photos**: thumbnails grid, full-resolution viewer, fullscreen view, delete.
-- **Messages**: chats with bubbles, read state, delivery ticks. Click or right-click **your** message to
-  **edit** (shows "Edited" for both people) or **delete for everyone**. **GIF** button: paste any GIF link, or search.
-- **Contacts**: add by username or from the "Online now" list. Your phone sends a hidden hello; if they
-  run Mars Phone, theirs answers and they become a confirmed contact.
-- **Settings**: photo framing, banners, GIF keys, GIF safety, message pacing, clear chats.
+- **Messages** (iMessage style): bubbles, GIFs, **photos**, Delivered / **Read 6:29 PM**, edit and undo send (click or right-click your bubble).
+- **FaceTime**: Recents (incoming/outgoing/missed/declined), ring, accept/decline, in-call screen with picture-in-picture,
+  mute / speaker / camera / flip / message / end.
+- **Camera**: live viewfinder inside the phone, PHOTO / SELFIE (front camera), zoom 1-5x, 3:4 / 16:9 / 1:1, grid, timer.
+  Photos are saved at the game's real resolution, cropped exactly like the viewfinder, to `screenshots/marsphone/`.
+- **Photos**: library, viewer (date, time, biome), **Send to…** a contact, delete.
+- **Contacts** (skin heads, online now, contact card), **Clock**, **Settings** (profile, banners, GIF keys).
+- Notifications: banner on the phone, Notification Centre (tap the clock), and the dark in-game notification in the top-left.
+
+Front camera: Minecraft renders one view per frame, so the selfie camera switches the game to the F5 front view while it's on,
+and keeps the phone in your hand. Your view comes back when you flip, leave the app, or end the call.
 
 ## How messaging works without a server mod
+FaceTime limits: /msg carries about 150 bytes/s, so live video/voice between players is impossible without a server relay; the call shows the other player's skin and their mute/camera state, and your own camera (picture-in-picture) is real. Photos are sent as ~4 KB JPEGs (about 10-15 seconds).
+
 Every phone packet is a normal private message: `/msg <player> #mp1 <op> <id> <part>/<parts> <data>`.
 Both phones hide these lines from chat. The sender's identity comes from the server, so it can't be faked,
 and only the author can edit or delete a message. Long messages are split into parts. Commands are
