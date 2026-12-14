@@ -59,7 +59,7 @@ public final class CallVideo {
 
 	/** The frame you're sending (your picture-in-picture). */
 	public static BufferedImage local() {
-		return running ? local : null;
+		return CallManager.state() != CallManager.State.IDLE ? local : null;
 	}
 
 	/** Their latest frame, or null if none arrived recently. */
@@ -69,7 +69,11 @@ public final class CallVideo {
 
 	/** Each client tick: build and send a frame when due. */
 	public static void tick(Minecraft mc) {
-		if (!running || mc.player == null) return;
+		// the preview runs from the moment a call starts ringing; frames are only sent once it's answered
+		if (CallManager.state() == CallManager.State.IDLE || mc.player == null) {
+			local = null;
+			return;
+		}
 		long now = System.currentTimeMillis();
 		if (now - lastFrame < FRAME_MS) {
 			if (CallManager.cameraOn) { // keep the feeds warm
@@ -85,7 +89,7 @@ public final class CallVideo {
 		}
 		BufferedImage frame = compose(mc.player, now);
 		local = frame;
-		if (!Relay.connected() || encoding) return;
+		if (!running || !Relay.connected() || encoding) return;
 		encoding = true;
 		UUID to = peer;
 		String id = callId;
