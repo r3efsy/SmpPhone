@@ -62,7 +62,7 @@ public class MarsPhoneClient implements ClientModInitializer {
 		dev.marsphone.msg.Relay.start();
 		// no crosshair while the phone is out
 		HudElementRegistry.replaceElement(VanillaHudElements.CROSSHAIR, vanilla -> (g, delta) -> {
-			if (PhoneController.view() == PhoneView.CLOSED) vanilla.render(g, delta);
+			if (PhoneController.view() == PhoneView.CLOSED) drawVanilla(vanilla, g, delta);
 		});
 		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
 			Identifier.fromNamespaceAndPath(MOD_ID, "notification"), PhoneHud::render);
@@ -82,6 +82,24 @@ public class MarsPhoneClient implements ClientModInitializer {
 			GifCache.clear();
 		});
 		LOG.info("Mars Phone ready. Press K.");
+	}
+
+	private static java.lang.reflect.Method hudDraw;
+
+	/** Calls the vanilla HUD element's draw method (its name differs between Fabric API versions). */
+	private static void drawVanilla(Object element, Object g, Object delta) {
+		try {
+			if (hudDraw == null) {
+				for (java.lang.reflect.Method m : element.getClass().getInterfaces()[0].getMethods()) {
+					if (m.getParameterCount() == 2 && java.lang.reflect.Modifier.isAbstract(m.getModifiers())) hudDraw = m;
+				}
+				if (hudDraw == null) return;
+				hudDraw.setAccessible(true);
+			}
+			hudDraw.invoke(element, g, delta);
+		} catch (Throwable t) {
+			LOG.debug("Crosshair draw failed: {}", t.toString());
+		}
 	}
 
 	private static String chatKey(Minecraft mc) {
