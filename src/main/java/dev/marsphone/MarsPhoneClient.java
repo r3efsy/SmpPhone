@@ -90,7 +90,7 @@ public class MarsPhoneClient implements ClientModInitializer {
 	private static void drawVanilla(Object element, Object g, Object delta) {
 		try {
 			if (hudDraw == null) {
-				for (java.lang.reflect.Method m : element.getClass().getInterfaces()[0].getMethods()) {
+				for (java.lang.reflect.Method m : net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement.class.getMethods()) {
 					if (m.getParameterCount() == 2 && java.lang.reflect.Modifier.isAbstract(m.getModifiers())) hudDraw = m;
 				}
 				if (hudDraw == null) return;
