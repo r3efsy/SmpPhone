@@ -128,7 +128,8 @@ public final class PhoneRenderer {
 		pose.pushPose();
 		if (view == PhoneView.FOCUS) {
 			// focus mode: hold the phone dead still in front of you, ignoring hand sway and view bobbing
-			pose.last().pose().identity();
+			// the hand pass starts from the inverse of the view matrix, then adds bobbing and sway: keep only the base
+			modelView.invert(pose.last().pose());
 			pose.last().normal().identity();
 		}
 		pose.translate(px, py - (view == PhoneView.FOCUS ? 0 : equipped * 0.6f * scale), pz);
