@@ -15,3 +15,15 @@ jobs:
         with:
           name: MarsPhone-26.2
           path: build/libs/*.jar
+      - name: Inspect 26.2 API (debug)
+        if: always()
+        run: |
+          for j in $(find ~/.gradle/caches -name '*.jar' | grep -i minecraft | grep -v sources); do
+            if unzip -l "$j" 2>/dev/null | grep -q 'net/minecraft/client/Options.class'; then
+              echo "== $j"
+              javap -p -cp "$j" net.minecraft.client.Options | grep -i -E 'hide|gui' || true
+              javap -p -cp "$j" net.minecraft.client.gui.Gui | grep -i -E 'hide|hidden|visible|gui' || true
+              javap -p -cp "$j" net.minecraft.client.Minecraft | grep -i -E 'hide|gui' || true
+              break
+            fi
+          done
