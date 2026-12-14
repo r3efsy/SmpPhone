@@ -148,7 +148,7 @@ public final class Gfx {
 	}
 
 	public static boolean online(UUID id) {
-		return info(id) != null;
+		return info(id) != null || dev.marsphone.msg.Relay.isOnline(id);
 	}
 
 	/** Player face from their skin, or a colored initial if they're not online. */

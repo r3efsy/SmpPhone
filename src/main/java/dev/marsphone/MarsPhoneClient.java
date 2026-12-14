@@ -59,20 +59,30 @@ public class MarsPhoneClient implements ClientModInitializer {
 			new KeyMapping("key.marsphone.away", InputConstants.Type.KEYSYM, InputConstants.KEY_BACKSPACE, CATEGORY));
 
 		Transport.register();
+		dev.marsphone.msg.Relay.start();
 		HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
 			Identifier.fromNamespaceAndPath(MOD_ID, "notification"), PhoneHud::render);
 
 		ClientTickEvents.END_CLIENT_TICK.register(MarsPhoneClient::tick);
-		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> MessageStore.load(serverKey(client)));
+		// with the relay, chats are one network (same on every server); otherwise they're per server
+		MessageStore.load(chatKey(null));
+		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> MessageStore.load(chatKey(client)));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			CallManager.reset();
+			dev.marsphone.msg.CallAudio.stop();
 			Selfie.set(false);
 			MessageStore.save();
+			if (dev.marsphone.msg.Relay.enabled()) MessageStore.load("network");
 			Transport.reset();
 			PhoneController.reset();
 			GifCache.clear();
 		});
 		LOG.info("Mars Phone ready. Press K.");
+	}
+
+	private static String chatKey(Minecraft mc) {
+		if (dev.marsphone.msg.Relay.enabled()) return "network";
+		return mc == null ? "menu" : serverKey(mc);
 	}
 
 	private static String serverKey(Minecraft mc) {

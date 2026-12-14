@@ -1,0 +1,9 @@
+{
+  "name": "mars-phone-relay",
+  "version": "1.0.0",
+  "description": "Relay server for the Mars Phone Minecraft mod: cross-server messages and FaceTime calls.",
+  "main": "index.js",
+  "scripts": { "start": "node index.js" },
+  "engines": { "node": ">=18" },
+  "license": "MIT"
+}

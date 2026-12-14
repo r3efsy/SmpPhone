@@ -58,6 +58,30 @@ public final class SettingsApp implements PhoneApp {
 		}
 		y += 104;
 
+		y = group(c, "MARS PHONE NETWORK", y);
+		var rs = dev.marsphone.msg.Relay.status();
+		String rsText = switch (rs) {
+			case ONLINE -> "Connected";
+			case CONNECTING -> "Connecting…";
+			case NO_SERVICE -> "No Service";
+			case NOT_VERIFIED -> "Account not verified";
+			default -> "Off (same server only)";
+		};
+		y = row(x, y, null, "Status", rsText, false, false, null);
+		y = row(x, y, null, "Relay server", cfg.relayAddress.isBlank() ? "Not Set" : cfg.relayAddress, false, false, () -> edit(x, "relay"));
+		int waiting = dev.marsphone.msg.Relay.queued();
+		if (waiting > 0) y = row(x, y, null, "Waiting to send", String.valueOf(waiting), false, false, null);
+		if (rs == dev.marsphone.msg.Relay.Status.NOT_VERIFIED || rs == dev.marsphone.msg.Relay.Status.NO_SERVICE) {
+			String detail = dev.marsphone.msg.Relay.statusDetail();
+			if (!detail.isEmpty()) {
+				for (String line : c.wrap(detail, Ctx.W - 64, 12, Canvas.REGULAR)) {
+					c.text(line, 32, y + 4, 12, Canvas.REGULAR, AppUi.GRAY);
+					y += 16;
+				}
+				y += 6;
+			}
+		}
+		y += 22;
 		y = group(c, "NOTIFICATIONS", y);
 		y = row(x, y, "app_messages", "Banners", null, cfg.banners, true, () -> {
 			cfg.banners = !cfg.banners;
@@ -100,7 +124,7 @@ public final class SettingsApp implements PhoneApp {
 	private void edit(Ctx x, String which) {
 		editingKey = which;
 		MarsConfig cfg = MarsConfig.get();
-		x.os.setField("key:" + which, "klipy".equals(which) ? cfg.klipyKey : cfg.giphyKey);
+		x.os.setField("key:" + which, "klipy".equals(which) ? cfg.klipyKey : "relay".equals(which) ? cfg.relayAddress : cfg.giphyKey);
 	}
 
 	private static double group(Canvas c, String title, double y) {
@@ -128,14 +152,15 @@ public final class SettingsApp implements PhoneApp {
 
 	private void keyEditor(Ctx x) {
 		Canvas c = x.c;
-		boolean klipy = "klipy".equals(editingKey);
+		boolean klipy = "klipy".equals(editingKey), relay = "relay".equals(editingKey);
 		c.fill(0, 0, Ctx.W, Ctx.H, AppUi.BG);
 		AppUi.backButton(x, "Settings", AppUi.BLUE, () -> editingKey = null);
-		c.text(klipy ? "KLIPY key" : "GIPHY key", 20, 100, 28, Canvas.BOLD, AppUi.TEXT);
+		c.text(relay ? "Relay server" : klipy ? "KLIPY key" : "GIPHY key", 20, 100, 28, Canvas.BOLD, AppUi.TEXT);
 		c.rrect(16, 150, Ctx.W - 32, 50, 12, AppUi.CARD);
-		x.field("key:" + editingKey, 32, 150, Ctx.W - 64, 50, "Paste API key", 16, AppUi.TEXT, this::save);
+		x.field("key:" + editingKey, 32, 150, Ctx.W - 64, 50, relay ? "address:port" : "Paste API key", 16, AppUi.TEXT, this::save);
 		double y = 216;
-		String help = klipy ? "Free key from klipy.com/developers. Paste it (Ctrl+V) and press Enter. Leave empty to turn it off."
+		String help = relay ? "The Mars Phone relay (address:port) for messages and calls across servers. Everyone you talk to must use the same one. Leave empty to only reach players on your server."
+			: klipy ? "Free key from klipy.com/developers. Paste it (Ctrl+V) and press Enter. Leave empty to turn it off."
 			: "Key from developers.giphy.com. Paste it (Ctrl+V) and press Enter. Leave empty to turn it off.";
 		for (String line : c.wrap(help, Ctx.W - 64, 14, Canvas.REGULAR)) {
 			c.text(line, 32, y, 14, Canvas.REGULAR, AppUi.GRAY);
@@ -148,7 +173,14 @@ public final class SettingsApp implements PhoneApp {
 		MarsConfig cfg = MarsConfig.get();
 		String v = value == null ? "" : value.strip();
 		if ("klipy".equals(editingKey)) cfg.klipyKey = v;
-		else cfg.giphyKey = v;
+		else if ("relay".equals(editingKey)) {
+			cfg.relayAddress = v;
+			MarsConfig.save();
+			dev.marsphone.msg.Relay.restart();
+			Notifications.toast(v.isEmpty() ? "Relay off" : "Connecting to relay…");
+			editingKey = null;
+			return;
+		} else cfg.giphyKey = v;
 		MarsConfig.save();
 		Notifications.toast(v.isEmpty() ? "Key removed" : "Key saved");
 		editingKey = null;

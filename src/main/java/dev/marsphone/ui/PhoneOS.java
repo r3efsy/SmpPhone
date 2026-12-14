@@ -262,10 +262,16 @@ public final class PhoneOS {
 		c.rrect(rx - 25, 20, 25, 12, 3.5, Canvas.withAlpha(fg, 0.4f));
 		c.rrect(rx - 23, 22, 18, 8, 2, fg);
 		c.rrect(rx + 1, 24, 2, 4, 1, Canvas.withAlpha(fg, 0.4f));
-		c.iconC("g_wifi", rx - 40, 26, 17, fg);
-		for (int i = 0; i < 4; i++) {
-			double bh = 4 + i * 2.6;
-			c.rrect(rx - 76 + i * 5, 31 - bh, 3.2, bh, 1, fg);
+		if (dev.marsphone.msg.Relay.enabled() && !dev.marsphone.msg.Relay.connected()) {
+			// like a real phone with no signal
+			c.textR(dev.marsphone.msg.Relay.status() == dev.marsphone.msg.Relay.Status.CONNECTING ? "Searching…" : "No Service",
+				rx - 32, 18, 13.5f, Canvas.SEMIBOLD, fg);
+		} else {
+			c.iconC("g_wifi", rx - 40, 26, 17, fg);
+			for (int i = 0; i < 4; i++) {
+				double bh = 4 + i * 2.6;
+				c.rrect(rx - 76 + i * 5, 31 - bh, 3.2, bh, 1, fg);
+			}
 		}
 	}
 

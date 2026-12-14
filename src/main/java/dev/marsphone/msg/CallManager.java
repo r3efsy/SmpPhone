@@ -67,8 +67,17 @@ public final class CallManager {
 		return System.currentTimeMillis() - endedAt < 2000 ? endedText : null;
 	}
 
+	/** FaceTime needs service when the relay is used. */
+	public static boolean available() {
+		return !Relay.enabled() || Relay.connected();
+	}
+
 	public static void start(UUID to, String name) {
 		if (state != State.IDLE) return;
+		if (!available()) {
+			dev.marsphone.ui.Notifications.toast("No Service: FaceTime unavailable");
+			return;
+		}
 		peer = to;
 		peerName = name;
 		callId = MessageStore.newId();
@@ -104,14 +113,21 @@ public final class CallManager {
 		finish(state == State.OUTGOING ? "cancelled" : "answered", "Call Ended");
 	}
 
+	public static void toggleSpeaker() {
+		speaker = !speaker;
+		CallAudio.setLoud(speaker);
+	}
+
 	public static void toggleMute() {
 		muted = !muted;
+		CallAudio.setMuted(muted);
 		if (voiceInGroup) VoiceBridge.setMuted(muted);
 		sendStatus();
 	}
 
 	/** Shown under the timer: whether the call has voice. */
 	public static String voiceStatus() {
+		if (CallAudio.running() && CallAudio.error() != null) return CallAudio.error();
 		return voiceStatus;
 	}
 
@@ -133,8 +149,14 @@ public final class CallManager {
 		state = State.ACTIVE;
 		connectedAt = System.currentTimeMillis();
 		voiceInGroup = false;
-		if (!VoiceBridge.available()) {
-			voiceStatus = "No voice · needs Simple Voice Chat";
+		if (Relay.connected()) {
+			// voice straight from your microphone through the relay (works across servers, no other mods)
+			CallAudio.start(peer, callId);
+			CallAudio.setMuted(muted);
+			CallAudio.setLoud(speaker);
+			voiceStatus = "";
+		} else if (!VoiceBridge.available() || dev.marsphone.ui.Gfx.info(peer) == null) {
+			voiceStatus = Relay.enabled() ? "No voice · no service" : "No voice · needs Simple Voice Chat";
 		} else if (!incoming) {
 			// the caller makes the private voice group, then tells the other phone how to join
 			voicePassword = Long.toString(Math.abs(java.util.concurrent.ThreadLocalRandom.current().nextLong()), 36);
@@ -149,6 +171,7 @@ public final class CallManager {
 	}
 
 	private static void finish(String result, String text) {
+		CallAudio.stop();
 		if (voiceInGroup || voiceRequestedAt != 0) VoiceBridge.leave();
 		voiceInGroup = false;
 		voiceRequestedAt = 0;
@@ -229,6 +252,10 @@ public final class CallManager {
 	/** Every client tick: ringtones and timeouts. */
 	public static void tick() {
 		ticks++;
+		if (state != State.IDLE && Relay.enabled() && !Relay.connected() && ticks % 20 == 0) {
+			finish("answered", "No Service");
+			return;
+		}
 		if (state == State.INCOMING) {
 			if (ticks % 6 == 0) {
 				int step = (ticks / 6) % 10;

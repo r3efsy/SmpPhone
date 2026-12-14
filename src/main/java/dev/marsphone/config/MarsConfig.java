@@ -26,6 +26,8 @@ public final class MarsConfig {
 	public boolean anyGifHost = false;
 	/** Minimum gap between hidden /msg commands, so servers' spam filters never kick you. */
 	public int sendIntervalMs = 1100;
+	/** Mars Phone relay (cross-server messages, calls and voice). Empty = same-server /msg only. */
+	public String relayAddress = "78.154.103.51:12361";
 	/** Show the in-game banner when a message arrives. */
 	public boolean banners = true;
 	/** Random ID used as the GIF providers' anonymous "customer id". */

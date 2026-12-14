@@ -143,10 +143,11 @@ public final class Transport {
 	/** Sends a photo: scaled to fit 160x214, JPEG ~3-5 KB, about 10-15 hidden commands. */
 	public static Msg sendPhoto(UUID peer, String name, BufferedImage image) {
 		try {
-			BufferedImage small = dev.marsphone.camera.PhotoStore.scale(image, 214);
+			boolean relay = Relay.enabled();
+			BufferedImage small = dev.marsphone.camera.PhotoStore.scale(image, relay ? 900 : 214);
 			BufferedImage rgb = new BufferedImage(small.getWidth(), small.getHeight(), BufferedImage.TYPE_INT_RGB);
 			rgb.getGraphics().drawImage(small, 0, 0, null);
-			byte[] jpeg = jpeg(rgb, 0.55f);
+			byte[] jpeg = jpeg(rgb, relay ? 0.85f : 0.55f);
 			Convo c = MessageStore.convo(peer, name);
 			Msg m = new Msg();
 			m.id = MessageStore.newId();
@@ -193,6 +194,10 @@ public final class Transport {
 
 	/** FaceTime signalling goes to the front of the queue so calls ring quickly. */
 	public static void call(UUID peer, String name, String op, String callId, String data) {
+		if (Relay.enabled()) {
+			Relay.sendLive(peer, op + " " + callId + " 1/1 " + data); // calls are live: never stored for later
+			return;
+		}
 		QUEUE.addFirst(new Out(peer, name, TAG + op + " " + callId + " 1/1 " + data, null, 1, 1));
 	}
 
@@ -207,6 +212,16 @@ public final class Transport {
 	}
 
 	private static void enqueue(UUID peer, String name, String op, String id, String data, String trackId) {
+		if (Relay.enabled()) {
+			// relay: one packet, any size, works across servers; kept in the outbox while there's no service
+			Relay.send(peer, op + " " + id + " 1/1 " + data);
+			if (trackId != null && Relay.connected()) {
+				Msg m = MessageStore.find(MessageStore.existingConvo(peer), trackId);
+				if (m != null) m.progress = 100;
+				setStatus(peer, trackId, MessageStore.SENT);
+			}
+			return;
+		}
 		List<String> chunks = new ArrayList<>();
 		if (data.isEmpty()) chunks.add("");
 		for (int i = 0; i < data.length(); i += CHUNK) chunks.add(data.substring(i, Math.min(data.length(), i + CHUNK)));
@@ -265,11 +280,17 @@ public final class Transport {
 
 	/** True if something to this peer hasn't gone out yet because they're offline. */
 	public static boolean waitingFor(UUID peer) {
+		if (Relay.enabled()) return !Relay.connected();
 		for (Out o : WAITING_OFFLINE) if (o.peer().equals(peer)) return true;
 		return false;
 	}
 
 	/* =========================== receiving =========================== */
+
+	/** A phone packet that came through the relay (sender verified by Mojang). */
+	public static void receiveRelay(UUID from, String name, String body) {
+		receive(from, name, body);
+	}
 
 	/** Player chat (vanilla /msg arrives this way, with a verified sender). */
 	private static boolean allowChat(Component message, PlayerChatMessage signed, GameProfile sender) {
@@ -423,7 +444,7 @@ public final class Transport {
 				Convo c = MessageStore.convo(from, name);
 				if (MessageStore.find(c, id) != null) return;
 				byte[] jpeg = Codec.decode(data);
-				if (jpeg == null || jpeg.length > 64_000) return;
+				if (jpeg == null || jpeg.length > 600_000) return;
 				try {
 					if (ImageIO.read(new java.io.ByteArrayInputStream(jpeg)) == null) return; // must be a real image
 					Msg m = new Msg();
@@ -451,6 +472,7 @@ public final class Transport {
 				}
 				MessageStore.markDirty();
 			}
+			case "W" -> CallAudio.receive(from, id, data);
 			case "C", "K", "N", "X", "U", "V" -> CallManager.onSignal(from, name, op, id, data);
 			case "E" -> {
 				Msg m = MessageStore.find(MessageStore.existingConvo(from), id);

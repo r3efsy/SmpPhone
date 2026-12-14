@@ -83,12 +83,14 @@ public final class FaceTimeApp implements PhoneApp {
 		Canvas c = x.c;
 		c.fill(0, 0, Ctx.W, Ctx.H, 0xFFFFFFFF);
 		AppUi.largeTitle(x, "FaceTime", 92);
-		c.text("Your selfie camera comes on as soon as you call.", 20, 138, 13, Canvas.REGULAR, AppUi.GRAY);
-		boolean hover = x.hover(20, 164, Ctx.W - 40, 42);
-		c.rrect(20, 164, Ctx.W - 40, 42, 12, hover ? 0xFF2DB24F : AppUi.GREEN);
+		boolean service = CallManager.available();
+		c.text(service ? "Your selfie camera comes on as soon as you call." : "No Service · FaceTime is unavailable right now.", 20, 138, 13,
+			Canvas.REGULAR, service ? AppUi.GRAY : AppUi.RED);
+		boolean hover = service && x.hover(20, 164, Ctx.W - 40, 42);
+		c.rrect(20, 164, Ctx.W - 40, 42, 12, !service ? 0xFFB8B8BD : hover ? 0xFF2DB24F : AppUi.GREEN);
 		c.iconC("g_video", 140, 185, 20, 0xFFFFFFFF);
 		c.text("New FaceTime", 158, 175, 17, Canvas.SEMIBOLD, 0xFFFFFFFF);
-		x.hit(20, 164, Ctx.W - 40, 42, () -> picking = true);
+		if (service) x.hit(20, 164, Ctx.W - 40, 42, () -> picking = true);
 		c.text("RECENT", 34, 224, 12.5f, Canvas.REGULAR, AppUi.GRAY);
 
 		List<Call> calls = MessageStore.calls();
@@ -229,7 +231,8 @@ public final class FaceTimeApp implements PhoneApp {
 
 		c.textC(c.trim(CallManager.peerName(), 240, 28, Canvas.BOLD), Ctx.W / 2 - 40, 92, 28, Canvas.BOLD, 0xFFFFFFFF);
 		c.textC(active ? CallManager.timer() : "FaceTime…", Ctx.W / 2 - 40, 128, 15, Canvas.MEDIUM, 0xD9FFFFFF);
-		if (active && CallManager.remoteMuted) c.iconC("g_mic_off", Ctx.W / 2 - 40, 162, 18, 0xD9FFFFFF);
+		if (active && CallManager.remoteMuted) c.iconC("g_mic_off", Ctx.W / 2 - 40, 172, 18, 0xD9FFFFFF);
+		if (active && dev.marsphone.msg.CallAudio.remoteTalking()) c.ring(Ctx.W / 2 - 40 + c.width(CallManager.peerName(), 28, Canvas.BOLD) / 2 + 14, 107, 5, 3, AppUi.GREEN);
 		if (active && !CallManager.voiceStatus().isEmpty()) c.textC(CallManager.voiceStatus(), Ctx.W / 2 - 40, 150, 12, Canvas.MEDIUM, 0xB3FFFFFF);
 
 		// picture in picture: your own camera
@@ -263,7 +266,7 @@ public final class FaceTimeApp implements PhoneApp {
 			x.hit(cx - 30, by - 30, 60, 76, () -> {
 				switch (idx) {
 					case 0 -> CallManager.toggleMute();
-					case 1 -> CallManager.speaker = !CallManager.speaker;
+					case 1 -> CallManager.toggleSpeaker();
 					case 2 -> CallManager.toggleCamera();
 					case 3 -> CallManager.flip();
 					default -> MessagesApp.openThread(x.os, CallManager.peer(), CallManager.peerName());
