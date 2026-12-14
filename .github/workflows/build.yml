@@ -18,12 +18,9 @@ jobs:
       - name: Inspect 26.2 API (debug)
         if: always()
         run: |
-          for j in $(find ~/.gradle/caches -name '*.jar' | grep -i minecraft | grep -v sources); do
-            if unzip -l "$j" 2>/dev/null | grep -q 'net/minecraft/client/Options.class'; then
-              echo "== $j"
-              javap -p -cp "$j" net.minecraft.client.Options | grep -i -E 'hide|gui' || true
-              javap -p -cp "$j" net.minecraft.client.gui.Gui | grep -i -E 'hide|hidden|visible|gui' || true
-              javap -p -cp "$j" net.minecraft.client.Minecraft | grep -i -E 'hide|gui' || true
-              break
-            fi
-          done
+          J=~/.gradle/caches/fabric-loom/26.2/minecraft-client.jar
+          echo "== Hud"; javap -p -cp $J net.minecraft.client.gui.Hud | grep -i -E 'hid|visib|toggle|show' || true
+          echo "== Gui"; javap -p -cp $J net.minecraft.client.gui.Gui | grep -i -E 'hid|visib|toggle|show|hud' || true
+          echo "== tick"; javap -c -p -cp $J net.minecraft.client.renderer.ItemInHandRenderer | grep -i -E 'void tick|getOffhandItem|getMainHandItem' || true
+          echo "== arm"; javap -p -cp $J net.minecraft.world.entity.LivingEntity | grep -i -E 'HeldByArm|getOffhandItem' || true
+          echo "== hand"; javap -c -p -cp $J net.minecraft.client.renderer.GameRenderer | grep -i -E 'Hud|hidden|isHidden|renderItemInHand|extractItemInHand' | head -20 || true
