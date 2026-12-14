@@ -126,7 +126,12 @@ public final class PhoneRenderer {
 		ScreenTexture.update();
 
 		pose.pushPose();
-		pose.translate(px, py - equipped * 0.6f * scale, pz);
+		if (view == PhoneView.FOCUS) {
+			// focus mode: hold the phone dead still in front of you, ignoring hand sway and view bobbing
+			pose.last().pose().identity();
+			pose.last().normal().identity();
+		}
+		pose.translate(px, py - (view == PhoneView.FOCUS ? 0 : equipped * 0.6f * scale), pz);
 		pose.mulPose(Axis.YP.rotationDegrees(yaw));
 		pose.mulPose(Axis.XP.rotationDegrees(pitch));
 		pose.mulPose(Axis.ZP.rotationDegrees(roll));
